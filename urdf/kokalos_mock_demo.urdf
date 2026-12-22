@@ -222,7 +222,7 @@
   </joint>
   <ros2_control name="kokalos" type="system">
     <hardware>
-      <plugin>kokalos/KokalosSystem</plugin>
+      <plugin>kokalos_hardware/KokalosSystem</plugin>
       <param name="use_mock">true</param>
       <param name="can_rate_hz">500</param>
       <param name="watchdog_timeout_ms">50</param>

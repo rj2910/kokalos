@@ -5,7 +5,7 @@ project(kokalos VERSION 0.1.0 LANGUAGES CXX)
 #  * plain CMake + GoogleTest: core library, mock buses and unit tests. Works on
 #    any machine (macOS, Linux), no ROS needed.
 #  * colcon in a ROS 2 Jazzy workspace: the same, plus the ros2_control plugin
-#    (kokalos/KokalosSystem) and its launch files. Picked automatically when
+#    (kokalos_hardware/KokalosSystem) and its launch files. Picked automatically when
 #    ament_cmake and hardware_interface are found.
 
 set(CMAKE_CXX_STANDARD 17)

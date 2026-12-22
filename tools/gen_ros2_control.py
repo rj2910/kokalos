@@ -99,7 +99,7 @@ def block(mock: bool) -> str:
         param("serial.servo_6v.device", "/dev/kokalos_servo_6v"),
     ]
     out = ['  <ros2_control name="kokalos" type="system">', "    <hardware>",
-           "      <plugin>kokalos/KokalosSystem</plugin>"]
+           "      <plugin>kokalos_hardware/KokalosSystem</plugin>"]
     out += [f"      {h}" for h in hw]
     out.append("    </hardware>")
     for name, model, line, mid, lim, start in MOTORS:

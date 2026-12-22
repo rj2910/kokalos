@@ -2,7 +2,7 @@
      Line split and ids are a PROPOSAL; nothing is wired. Gains are low bench start values. -->
   <ros2_control name="kokalos" type="system">
     <hardware>
-      <plugin>kokalos/KokalosSystem</plugin>
+      <plugin>kokalos_hardware/KokalosSystem</plugin>
       <param name="use_mock">false</param>
       <param name="can_rate_hz">500</param>
       <param name="watchdog_timeout_ms">50</param>

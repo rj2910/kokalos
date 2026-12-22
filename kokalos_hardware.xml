@@ -1,5 +1,5 @@
 <library path="kokalos_hardware">
-  <class name="kokalos/KokalosSystem" type="kokalos::KokalosSystem" base_class_type="hardware_interface::SystemInterface">
+  <class name="kokalos_hardware/KokalosSystem" type="kokalos::KokalosSystem" base_class_type="hardware_interface::SystemInterface">
     <description>
       MyActuator MIT-mode CAN motors and Feetech STS servos for the Daedalus streamlined humanoid.
       Torque off at configure, sync to the measured pose, then enable with a gain ramp; watchdog cuts torque.
