@@ -95,6 +95,13 @@ if(KOKALOS_BUILD_TESTS)
   target_link_libraries(kokalos_unit_tests PRIVATE kokalos_core GTest::gtest_main)
   gtest_discover_tests(kokalos_unit_tests DISCOVERY_TIMEOUT 30)
 
+  # The real SocketCAN and serial code, through a pty and vcan0 (Linux only).
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(kokalos_linux_bus_tests test/test_linux_buses.cpp)
+    target_link_libraries(kokalos_linux_bus_tests PRIVATE kokalos_core GTest::gtest_main util)
+    gtest_discover_tests(kokalos_linux_bus_tests DISCOVERY_TIMEOUT 30)
+  endif()
+
   if(KOKALOS_ROS)
     find_package(ros2_control_test_assets QUIET)
     add_executable(kokalos_plugin_test test/test_kokalos_system.cpp)

@@ -15,6 +15,17 @@ jobs:
         run: |
           python3 tools/gen_ros2_control.py
           git diff --exit-code -- urdf config
+      - name: Virtual CAN interface for the SocketCAN test
+        # vcan ships in linux-modules-extra on Ubuntu's cloud kernels. If it can't
+        # be loaded, the CAN test skips with a warning rather than failing CI.
+        run: |
+          sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || true
+          if sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0; then
+            echo "KOKALOS_REQUIRE_VCAN=1" >> "$GITHUB_ENV"
+            ip -details link show vcan0
+          else
+            echo "::warning::vcan0 could not be created on this runner; the SocketCAN test will skip"
+          fi
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
