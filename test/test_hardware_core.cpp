@@ -36,11 +36,11 @@ struct Rig {
     hand.AddServo(7);
 
     std::vector<MotorConfig> motors(3);
-    motors[0] = {"hip_pitch_left", "can0", 1, "x10-200", {}, 50, 2};
-    motors[1] = {"knee_left", "can0", 2, "x10-200", {}, 50, 2};
+    motors[0] = {"hip_pitch_left", "can0", 1, "x10-200", myactuator::Protocol::kV43, 0.0, {}, 50, 2};
+    motors[1] = {"knee_left", "can0", 2, "x10-200", myactuator::Protocol::kV43, 0.0, {}, 50, 2};
     motors[1].position_min = 0.0;
     motors[1].position_max = 2.6;
-    motors[2] = {"elbow_left", "can1", 4, "x4-36-l", {}, 20, 1};
+    motors[2] = {"elbow_left", "can1", 4, "x4-36-l", myactuator::Protocol::kV43, 0.0, {}, 20, 1};
     motors[2].velocity_limit = 8.69;  // 83 rpm
     motors[2].direction = -1.0;
     std::vector<ServoConfig> servos(2);
@@ -276,8 +276,8 @@ TEST(HardwareCore, BusLoadWarning) {
 
 TEST(HardwareCore, RejectsBadConfig) {
   std::vector<MotorConfig> m(2);
-  m[0] = {"a", "can0", 1, "", {}, 10, 1};
-  m[1] = {"b", "can0", 1, "", {}, 10, 1};
+  m[0] = {"a", "can0", 1, "", myactuator::Protocol::kV43, 0.0, {}, 10, 1};
+  m[1] = {"b", "can0", 1, "", myactuator::Protocol::kV43, 0.0, {}, 10, 1};
   HardwareCore dup(CoreOptions{}, m, {});
   MockCanBus bus("can0");
   dup.AttachCan("can0", &bus);
@@ -295,4 +295,87 @@ TEST(HardwareCore, RejectsBadConfig) {
   HardwareCore unattached(CoreOptions{}, {m[0]}, {});
   EXPECT_FALSE(unattached.Configure(&err));
   EXPECT_NE(err.find("not attached"), std::string::npos);
+}
+
+// ---------------------------------------------------------- protocol editions
+
+namespace {
+// One motor on can0: the host's configuration vs what the simulated firmware does.
+struct OneMotor {
+  MockCanBus can0{"can0"};
+  std::unique_ptr<HardwareCore> core;
+  OneMotor(mya::Protocol host, mya::Protocol firmware, double max_torque = 0.0) {
+    MockMotorParams p;
+    p.protocol = firmware;
+    p.ranges = mya::RangesFor(firmware, max_torque);
+    can0.AddMotor(3, p);
+    MotorConfig m;
+    m.name = "ankle_a_left";
+    m.bus = "can0";
+    m.id = 3;
+    m.protocol = host;
+    m.max_torque = max_torque;
+    m.ranges = mya::RangesFor(host, max_torque);
+    m.kp = 20;
+    m.kd = 1;
+    core = std::make_unique<HardwareCore>(Rig::Options(), std::vector<MotorConfig>{m},
+                                          std::vector<ServoConfig>{});
+    core->AttachCan("can0", &can0);
+  }
+};
+}  // namespace
+
+TEST(HardwareCoreProtocol, V39MotorRunsWithV39Setting) {
+  OneMotor r(mya::Protocol::kV39, mya::Protocol::kV39);
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 0.0;
+  for (int k = 0; k < 50; ++k, t += 0.002) {
+    r.core->Read(t);
+    r.core->Write(t);
+  }
+  EXPECT_EQ(r.core->State(), CoreState::kActive) << r.core->FaultReason();
+}
+
+TEST(HardwareCoreProtocol, V39FirmwareWithV43SettingFaults) {
+  OneMotor r(mya::Protocol::kV43, mya::Protocol::kV39);
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err)) << err;  // configure uses 0x92, not MIT
+  bool activated = r.core->Activate(&err);
+  double t = 0.0;
+  for (int k = 0; activated && k < 20 && r.core->State() == CoreState::kActive; ++k, t += 0.002) {
+    r.core->Read(t);
+    r.core->Write(t);
+  }
+  const std::string why = activated ? r.core->FaultReason() : err;
+  EXPECT_NE(why.find("V3.9 layout"), std::string::npos) << why;
+  EXPECT_FALSE(r.can0.View(3).enabled);
+}
+
+TEST(HardwareCoreProtocol, V44NeedsMaxTorque) {
+  OneMotor missing(mya::Protocol::kV44, mya::Protocol::kV44, 0.0);
+  std::string err;
+  EXPECT_FALSE(missing.core->Configure(&err));
+  EXPECT_NE(err.find("max_torque"), std::string::npos) << err;
+
+  OneMotor set(mya::Protocol::kV44, mya::Protocol::kV44, 120.0);
+  ASSERT_TRUE(set.core->Configure(&err) && set.core->Activate(&err)) << err;
+  EXPECT_EQ(set.core->State(), CoreState::kActive);
+}
+
+TEST(HardwareCoreProtocol, KpAbove500RefusedEvenOnV44) {
+  std::vector<MotorConfig> m(1);
+  m[0].name = "hip";
+  m[0].bus = "can0";
+  m[0].id = 1;
+  m[0].protocol = mya::Protocol::kV44;
+  m[0].max_torque = 120.0;
+  m[0].ranges = mya::RangesFor(mya::Protocol::kV44, 120.0);  // kp encodes up to 1000
+  m[0].kp = 600;
+  HardwareCore core(CoreOptions{}, m, {});
+  MockCanBus bus("can0");
+  core.AttachCan("can0", &bus);
+  std::string err;
+  EXPECT_FALSE(core.Configure(&err));
+  EXPECT_NE(err.find("kp above 500"), std::string::npos) << err;
 }

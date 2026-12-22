@@ -65,33 +65,65 @@ std::optional<MitCommand> DecodeMitCommand(const CanFrame& f, const MitRanges& r
   return c;
 }
 
-// 5.3: DATA[0] CAN id, DATA[1..2] position 16 bit, DATA[3] + DATA[4] high
-// nibble velocity 12 bit, DATA[4] low nibble + DATA[5] torque 12 bit,
-// DATA[6..7] NULL.
-CanFrame EncodeMitReply(uint8_t id, const MitState& s, const MitRanges& r) {
+std::optional<Protocol> ParseProtocol(const std::string& in) {
+  std::string s = in;
+  if (!s.empty() && (s[0] == 'v' || s[0] == 'V')) s = s.substr(1);
+  if (s == "3.9") return Protocol::kV39;
+  if (s == "4.3") return Protocol::kV43;
+  if (s == "4.4") return Protocol::kV44;
+  return std::nullopt;
+}
+
+const char* ProtocolName(Protocol p) {
+  switch (p) {
+    case Protocol::kV39: return "v3.9";
+    case Protocol::kV43: return "v4.3";
+    case Protocol::kV44: return "v4.4";
+  }
+  return "?";
+}
+
+MitRanges RangesFor(Protocol p, double max_torque) {
+  MitRanges r;
+  if (p == Protocol::kV44) {
+    r.p_min = -12.566;
+    r.p_max = 12.566;
+    r.kp_max = 1000.0;
+    r.t_min = -max_torque;
+    r.t_max = max_torque;
+  }
+  return r;
+}
+
+// Reply: V4.3/V4.4 put the CAN id in DATA[0], then position 16 bit, velocity
+// 12 bit, torque 12 bit (V4.3 5.3, V4.4 4.3). V3.9 (5.3) has the same fields
+// starting at DATA[0], no id byte. Unused bytes are NULL.
+CanFrame EncodeMitReply(uint8_t id, const MitState& s, const MitRanges& r, Protocol proto) {
   const uint32_t p = FloatToUint(s.position, r.p_min, r.p_max, 16);
   const uint32_t v = FloatToUint(s.velocity, r.v_min, r.v_max, 12);
   const uint32_t t = FloatToUint(s.torque, r.t_min, r.t_max, 12);
   CanFrame f;
   f.id = kMitReplyBase + id;
   f.dlc = 8;
-  f.data[0] = id;
-  f.data[1] = static_cast<uint8_t>(p >> 8);
-  f.data[2] = static_cast<uint8_t>(p & 0xFF);
-  f.data[3] = static_cast<uint8_t>(v >> 4);
-  f.data[4] = static_cast<uint8_t>(((v & 0xF) << 4) | (t >> 8));
-  f.data[5] = static_cast<uint8_t>(t & 0xFF);
+  const int o = proto == Protocol::kV39 ? 0 : 1;
+  if (o == 1) f.data[0] = id;
+  f.data[o + 0] = static_cast<uint8_t>(p >> 8);
+  f.data[o + 1] = static_cast<uint8_t>(p & 0xFF);
+  f.data[o + 2] = static_cast<uint8_t>(v >> 4);
+  f.data[o + 3] = static_cast<uint8_t>(((v & 0xF) << 4) | (t >> 8));
+  f.data[o + 4] = static_cast<uint8_t>(t & 0xFF);
   return f;
 }
 
-std::optional<MitState> DecodeMitReply(const CanFrame& f, const MitRanges& r) {
-  if (f.dlc < 6 || f.id <= kMitReplyBase || f.id > kMitReplyBase + kMaxId) return std::nullopt;
-  const auto& d = f.data;
-  const uint32_t p = (uint32_t{d[1]} << 8) | d[2];
-  const uint32_t v = (uint32_t{d[3]} << 4) | (d[4] >> 4);
-  const uint32_t t = (uint32_t{d[4] & 0xFu} << 8) | d[5];
+std::optional<MitState> DecodeMitReply(const CanFrame& f, const MitRanges& r, Protocol proto) {
+  const int o = proto == Protocol::kV39 ? 0 : 1;
+  if (f.dlc < 5 + o || f.id <= kMitReplyBase || f.id > kMitReplyBase + kMaxId) return std::nullopt;
+  const uint8_t* d = f.data.data() + o;
+  const uint32_t p = (uint32_t{d[0]} << 8) | d[1];
+  const uint32_t v = (uint32_t{d[2]} << 4) | (d[3] >> 4);
+  const uint32_t t = (uint32_t{d[3] & 0xFu} << 8) | d[4];
   MitState s;
-  s.motor_id = d[0];
+  s.motor_id = o == 1 ? f.data[0] : static_cast<uint8_t>(f.id - kMitReplyBase);
   s.position = UintToFloat(p, r.p_min, r.p_max, 16);
   s.velocity = UintToFloat(v, r.v_min, r.v_max, 12);
   s.torque = UintToFloat(t, r.t_min, r.t_max, 12);

@@ -84,8 +84,14 @@ CallbackReturn KokalosSystem::on_init(const hi::HardwareInfo& info) {
         m.position_max = GetD(p, "position_max", m.position_max);
         m.direction = GetD(p, "direction", 1.0);
         m.offset = GetD(p, "offset", 0.0);
-        // MIT frame scaling. Defaults are the published ones (protocol 5.1);
-        // overriding them is a bench decision, see myactuator_mit.hpp.
+        // Protocol edition and MIT frame scaling. Defaults are the published ones
+        // for that edition; overriding them is a bench decision, see myactuator_mit.hpp.
+        const std::string proto = Get(p, "protocol", "v4.3");
+        const auto parsed = myactuator::ParseProtocol(proto);
+        if (!parsed) throw std::runtime_error(j.name + ": protocol '" + proto + "' is not v3.9, v4.3 or v4.4");
+        m.protocol = *parsed;
+        m.max_torque = GetD(p, "max_torque", 0.0);
+        m.ranges = myactuator::RangesFor(m.protocol, m.max_torque);
         m.ranges.p_max = GetD(p, "mit_p_max", m.ranges.p_max);
         m.ranges.p_min = -m.ranges.p_max;
         m.ranges.v_max = GetD(p, "mit_v_max", m.ranges.v_max);
@@ -144,6 +150,11 @@ bool KokalosSystem::OpenBuses(std::string* error) {
         if (motors_[i].bus != line) continue;
         MockMotorParams mp;
         mp.ranges = motors_[i].ranges;
+        mp.protocol = motors_[i].protocol;
+        if (mp.protocol == myactuator::Protocol::kV44) {
+          mp.ranges.t_min = -motors_[i].max_torque;
+          mp.ranges.t_max = motors_[i].max_torque;
+        }
         mp.initial_position = (mock_initial_[i] - motors_[i].offset) / motors_[i].direction;
         bus->AddMotor(motors_[i].id, mp);
       }

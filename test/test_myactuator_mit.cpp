@@ -141,3 +141,69 @@ TEST(MyActuatorSimple, CommTimeout) {
   EXPECT_EQ(f.id, 0x144u);
   EXPECT_EQ(f.data, (std::array<uint8_t, 8>{0xB3, 0, 0, 0, 0x04, 0x03, 0x02, 0x01}));
 }
+
+// ---------------------------------------------------------- protocol editions
+
+TEST(MyActuatorProtocol, ParsesNames) {
+  EXPECT_EQ(ParseProtocol("v3.9"), Protocol::kV39);
+  EXPECT_EQ(ParseProtocol("4.3"), Protocol::kV43);
+  EXPECT_EQ(ParseProtocol("V4.4"), Protocol::kV44);
+  EXPECT_FALSE(ParseProtocol("v4.1").has_value());
+  EXPECT_FALSE(ParseProtocol("").has_value());
+  EXPECT_STREQ(ProtocolName(Protocol::kV44), "v4.4");
+}
+
+// V3.9 5.4 example reply: same values as V4.3's, without the CAN-id byte.
+TEST(MyActuatorProtocol, DecodesV39PublishedReplyExample) {
+  const auto s = DecodeMitReply(Frame(0x501, {0xE6, 0x65, 0x82, 0xEB, 0x55, 0x00, 0x00, 0x00}),
+                                MitRanges{}, Protocol::kV39);
+  ASSERT_TRUE(s.has_value());
+  EXPECT_EQ(s->motor_id, 1) << "V3.9 takes the id from the frame id";
+  EXPECT_NEAR(s->position, 0xE665 / 65535.0 * 25.0 - 12.5, 1e-9);
+  EXPECT_NEAR(s->velocity, 1.021, 1e-3);
+  EXPECT_NEAR(s->torque, 10.004, 1e-3);
+}
+
+TEST(MyActuatorProtocol, V39ReplyRoundTripAndLayoutsDiffer) {
+  MitState s{5, 1.5, -2.0, 3.0};
+  const CanFrame v39 = EncodeMitReply(5, s, MitRanges{}, Protocol::kV39);
+  const CanFrame v43 = EncodeMitReply(5, s, MitRanges{}, Protocol::kV43);
+  EXPECT_EQ(v43.data[0], 5);
+  EXPECT_EQ(v39.data[0], v43.data[1]) << "V3.9 is V4.3 shifted one byte";
+  const auto back = DecodeMitReply(v39, MitRanges{}, Protocol::kV39);
+  ASSERT_TRUE(back.has_value());
+  EXPECT_EQ(back->motor_id, 5);
+  EXPECT_NEAR(back->position, 1.5, 25.0 / 65535);
+  EXPECT_NEAR(back->torque, 3.0, 48.0 / 4095);
+  // Read with the wrong edition, byte 0 is not the id: the core faults on that.
+  const auto wrong = DecodeMitReply(v39, MitRanges{}, Protocol::kV43);
+  ASSERT_TRUE(wrong.has_value());
+  EXPECT_NE(wrong->motor_id, 5);
+}
+
+TEST(MyActuatorProtocol, RangesPerEdition) {
+  const MitRanges v43 = RangesFor(Protocol::kV43);
+  EXPECT_EQ(v43.t_max, 24.0);
+  EXPECT_EQ(v43.kp_max, 500.0);
+  EXPECT_EQ(RangesFor(Protocol::kV39).t_max, 24.0);
+  const MitRanges v44 = RangesFor(Protocol::kV44, 120.0);
+  EXPECT_EQ(v44.t_min, -120.0);
+  EXPECT_EQ(v44.t_max, 120.0);
+  EXPECT_EQ(v44.p_max, 12.566);
+  EXPECT_EQ(v44.kp_max, 1000.0) << "encode on 1000: a motor that uses 500 gets half, not double";
+  EXPECT_EQ(v44.kd_max, 5.0);
+}
+
+// Why the edition matters: the same t_ff bits are 5x the torque if the host
+// encodes for +-24 N*m and the V4.4 motor's Max Torque is 120 N*m.
+TEST(MyActuatorProtocol, WrongTorqueScaleIsFiveTimesOff) {
+  MitCommand c;
+  c.torque = 10.0;
+  const CanFrame f = EncodeMitCommand(1, c, RangesFor(Protocol::kV43));
+  const auto seen = DecodeMitCommand(f, RangesFor(Protocol::kV44, 120.0));
+  ASSERT_TRUE(seen.has_value());
+  EXPECT_NEAR(seen->torque, 50.0, 0.1);
+  const auto right = DecodeMitCommand(EncodeMitCommand(1, c, RangesFor(Protocol::kV44, 120.0)),
+                                      RangesFor(Protocol::kV44, 120.0));
+  EXPECT_NEAR(right->torque, 10.0, 240.0 / 4095);
+}

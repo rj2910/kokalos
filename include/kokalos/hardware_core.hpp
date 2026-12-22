@@ -37,7 +37,13 @@ struct MotorConfig {
   std::string bus;  // CAN line name, e.g. "can0"
   uint8_t id = 0;   // 1..32
   std::string model;
-  myactuator::MitRanges ranges{};
+  // Protocol edition of the motor's firmware: decides the reply layout and the
+  // t_ff scale. A bench fact: read it from the motor before trusting the default.
+  myactuator::Protocol protocol = myactuator::Protocol::kV43;
+  // V4.4 only: the motor's "Max Torque" parameter (N*m) as read in MyActuator's
+  // host software. t_ff is scaled to +-this; required, there is no safe default.
+  double max_torque = 0.0;
+  myactuator::MitRanges ranges{};  // for V4.4, t_min/t_max are set from max_torque
   double kp = 0.0;  // final MIT gains once the ramp is done
   double kd = 0.0;
   // rad/s at the joint. 0 = no extra limit. The X4-36-L is rated at 24 V and

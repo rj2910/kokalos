@@ -32,7 +32,9 @@ A fault latches until the hardware component is deactivated and activated again.
 ## Limits of the MIT frame
 
 See [myactuator_mit_limits.md](myactuator_mit_limits.md): feed-forward torque is capped at ±24 N·m by
-the frame encoding in protocol V3.9 and V4.3, and kp at 500, kd at 5. theseus currently sends the
+the frame encoding in protocol V3.9 and V4.3, and kp at 500, kd at 5. On V4.4 firmware the t_ff range
+is each motor's "Max Torque" setting; per-motor joint params `protocol` (`v3.9`/`v4.3`/`v4.4`, default
+`v4.3`) and `max_torque` tell kokalos which applies. theseus currently sends the
 crank motors pure torque (kp 0, up to 52.5 N·m), which the frame clips to 24 N·m.
 
 ## Linkage motor limits

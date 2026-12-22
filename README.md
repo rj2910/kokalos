@@ -80,16 +80,16 @@ Every byte layout cites its source in the code.
 
 These are written in the code where they matter. None of them is filled in by guesswork.
 
-1. **The MIT ranges are printed once for all motors** (per-model table and sources:
-   [docs/myactuator_mit_limits.md](docs/myactuator_mit_limits.md)). **Protocol V4.4 changes the
-   torque scale** to each motor's own "Max Torque" setting instead of ±24 N·m. kokalos defaults to
-   ±24; on V4.4 firmware, set `mit_t_max` per joint, or the torque sent is wrong.: p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5,
-   t_ff ±24 N·m. The document doesn't say whether they change per model. If they are fixed, then
-   **feed-forward torque is capped at 24 N·m** (the X10-200 peaks at 200 N·m) and **kp at 500**
-   (the MuJoCo model uses 2000 on hip pitch and knee). The ranges are per-motor parameters that default to
-   the published values. Changing them must follow a bench measurement.
-2. **The MIT reply layout changed between protocol V3.9 and V4.3**: V4.3 puts the CAN id in byte 0,
-   V3.9 does not. kokalos decodes V4.3; check which one the motor's firmware sends.
+1. **The MIT ranges are printed once for all motors, and depend on the protocol edition** (per-model
+   table and sources: [docs/myactuator_mit_limits.md](docs/myactuator_mit_limits.md)). V3.9 and V4.3:
+   p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5, t_ff ±24 N·m. **V4.4 scales t_ff to each motor's own
+   "Max Torque" setting** and gives kp as 0–1000 in English, 0–500 in Chinese. kokalos takes the
+   edition per motor (joint param `protocol`: `v3.9`, `v4.3` default, or `v4.4`) and, for V4.4, the
+   motor's `max_torque`; it refuses to start a V4.4 motor without it, and refuses kp above 500 on
+   any edition. The MuJoCo model's kp of 2000 on hip pitch and knee can't be sent.
+2. **The MIT reply layout changed between protocol V3.9 and V4.3**: V4.3 and V4.4 put the CAN id in
+   byte 0, V3.9 does not. kokalos decodes the layout of the configured `protocol`, and faults with a
+   message naming the V3.9 layout if a reply's byte 0 isn't the motor's id.
    The MIT reply id `0x500 + id` appears only in the worked example, not in the message-format section.
    The reply fields carry the command's names (`p_des`…); they are read as measured values.
 3. No command to enter or leave motion mode is documented. The driver assumes a `0x400 + id` frame is

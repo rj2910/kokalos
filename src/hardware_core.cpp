@@ -67,6 +67,12 @@ HardwareCore::HardwareCore(CoreOptions opts, std::vector<MotorConfig> motors, st
   held_position_.assign(n, 0.0);
   missed_.assign(n, 0);
   awaiting_.assign(n, false);
+  for (auto& m : motors_) {
+    if (m.protocol == mya::Protocol::kV44) {  // V4.4 4.1: t_ff spans +-Motor Max Torque
+      m.ranges.t_min = -m.max_torque;
+      m.ranges.t_max = m.max_torque;
+    }
+  }
   for (size_t i = 0; i < motors_.size(); ++i) motors_by_bus_[motors_[i].bus].push_back(i);
   for (size_t s = 0; s < servos_.size(); ++s) servos_by_bus_[servos_[s].bus].push_back(s);
 }
@@ -123,6 +129,15 @@ bool HardwareCore::CheckConfig(std::string* error, std::vector<std::string>* war
       if (m.direction != 1.0 && m.direction != -1.0) { *error = m.name + ": direction must be +1 or -1"; return false; }
       if (m.kp < m.ranges.kp_min || m.kp > m.ranges.kp_max || m.kd < m.ranges.kd_min || m.kd > m.ranges.kd_max) {
         *error = m.name + ": kp/kd outside the MIT frame range (protocol 5.1)";
+        return false;
+      }
+      if (m.kp > mya::kMaxKpAgreed) {
+        *error = m.name + ": kp above 500; protocol V4.4's English and Chinese texts disagree above that";
+        return false;
+      }
+      if (m.protocol == mya::Protocol::kV44 && !(m.max_torque > 0.0)) {
+        *error = m.name + ": protocol v4.4 scales t_ff to the motor's Max Torque; set max_torque "
+                 "to the value read in MyActuator's host software";
         return false;
       }
     }
@@ -390,8 +405,14 @@ void HardwareCore::HandleCanFrame(const std::string& bus, const CanFrame& f, std
   for (size_t i : motors_by_bus_[bus]) {
     if (motors_[i].id != id) continue;
     if (f.id == mya::kMitReplyBase + id) {
-      const auto s = mya::DecodeMitReply(f, motors_[i].ranges);
+      const auto s = mya::DecodeMitReply(f, motors_[i].ranges, motors_[i].protocol);
       if (!s) return;
+      if (s->motor_id != id) {  // V4.3/V4.4 carry the CAN id in DATA[0]; V3.9 does not
+        Fault(motors_[i].name + ": MIT reply byte 0 is not the motor's CAN id; its firmware may "
+              "use the V3.9 layout (joint param protocol is " +
+              mya::ProtocolName(motors_[i].protocol) + ")");
+        return;
+      }
       const double d = motors_[i].direction;
       states_[i] = {MotorToJoint(i, s->position), d * s->velocity, d * s->torque};
       (*seen)[i] = true;

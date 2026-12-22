@@ -27,6 +27,9 @@ struct MockMotorParams {
   // t_ff field (+-24 N*m in V3.9/V4.3); it does not say the PD term is capped
   // by the same number, so the mock does not assume it. See docs/myactuator_mit_limits.md.
   double peak_torque = 1e9;
+  // What the simulated firmware does. Set these differently from the host's
+  // MotorConfig to simulate a configuration mistake.
+  myactuator::Protocol protocol = myactuator::Protocol::kV43;
   myactuator::MitRanges ranges{};
 };
 

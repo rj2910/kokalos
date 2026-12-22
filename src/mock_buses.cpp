@@ -104,7 +104,7 @@ bool MockCanBus::Send(const CanFrame& f) {
     m.vel += acc * dt_;
     m.pos += m.vel * dt_;
     mya::MitState s{id, m.pos, m.vel, m.tau};
-    Reply(mya::EncodeMitReply(id, s, m.p.ranges), m);
+    Reply(mya::EncodeMitReply(id, s, m.p.ranges, m.p.protocol), m);
   } else {
     HandleSimple(id, m, f);
   }

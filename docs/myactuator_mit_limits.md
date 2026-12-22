@@ -9,8 +9,8 @@ current and torque limits of the five models on the streamlined humanoid. Read 2
 - **The torque range depends on the motor's firmware.** In protocol V3.9 and V4.3, t_ff is fixed at
   ±24 N·m. In **V4.4** it is **± the motor's own "Max Torque" parameter**, which is set and read in
   MyActuator's host software; no CAN command for reading it was found. The same 12-bit value means a
-  different torque under each version. kokalos must be configured (`mit_t_max`) to the range the motor
-  actually uses, or the motor applies the wrong torque: with Max Torque at 120 N·m, a 10 N·m command
+  different torque under each version. kokalos must be configured (joint params `protocol` and, for
+  V4.4, `max_torque`) to what the motor actually uses, or the motor applies the wrong torque: with Max Torque at 120 N·m, a 10 N·m command
   encoded on the ±24 scale arrives as 50 N·m.
 - **V4.4 contradicts itself on kp**: the English text says 0–1000, the Chinese text and the worked
   example say 0–500. **Use kp ≤ 500 until the bench settles it.** V4.4's kd is 0–5 in both languages'
@@ -81,8 +81,11 @@ RH-25's peak is 157 N·m (the catalog used 142 = Kt × peak current); the X4-36-
 1. **Find out each motor's protocol version on the bench, before any torque command.** The reply layout
    tells V3.9 apart from V4.3/V4.4. V4.3 and V4.4 share a layout, so the t_ff scale can't be told from
    the reply. Read "Max Torque" in the host software for each motor and record it.
-2. **On V4.4 firmware, set `mit_t_max` per joint to that motor's Max Torque.** On V3.9/V4.3 firmware,
-   keep the default 24. kokalos defaults to ±24 N·m.
+2. **Set the joint param `protocol` per motor** (`v3.9`, `v4.3` default, `v4.4`). For `v4.4`, also set
+   `max_torque` to that motor's Max Torque; kokalos refuses to configure a V4.4 motor without it. A
+   V3.9 motor configured as V4.3 or V4.4 is caught by its reply (byte 0 isn't its id) and faults; a
+   V4.3/V4.4 mix-up can't be seen in the bytes. For V4.4, kokalos encodes kp on the 0–1000 scale, so
+   a motor that really uses 500 gets half the commanded kp, not double, and refuses kp above 500.
 3. **kp ≤ 500, kd ≤ 5** in the gains rule until the bench settles V4.4's contradictions.
 4. **Feed-forward torque**: on V3.9/V4.3 it is capped at ±24 N·m, which is 14 % of the X10-200's peak,
    15 % of the RH-25's, 20 % of the X8-120's, 40 % of the X6-60's and 80 % of the X4-36-L's. On V4.4 the

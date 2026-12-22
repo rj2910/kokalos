@@ -54,6 +54,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <optional>
 
 #include "kokalos/can_frame.hpp"
@@ -92,12 +93,21 @@ constexpr uint16_t kEncoderCalibration = 0x2000;
 constexpr uint16_t kEncoderData = 0x4000;
 }  // namespace err
 
-// Scaling of the MIT frame (5.1). Defaults are the published values.
-// Defaults are the V3.9/V4.3 ranges. Protocol V4.4 (section 4.1, printed pp. 153-154)
-// scales t_ff to +-"Motor Max Torque", a per-motor host-software parameter, and gives
-// kp as 0-1000 in English but 0-500 in Chinese. On V4.4 firmware, set t_max/t_min
-// per motor (joint param mit_t_max) to that motor's Max Torque, or the motor applies
-// a different torque from the one commanded. See docs/myactuator_mit_limits.md.
+// Which edition of the protocol a motor's firmware follows. It decides two
+// things the bytes alone do not show (docs/myactuator_mit_limits.md):
+//   kV39  V3.9 5.3 (printed p. 87): reply WITHOUT the CAN-id byte, position at
+//         DATA[0]; t_ff +-24 N*m.
+//   kV43  V4.3 5.3 (p. 89): CAN id in DATA[0], position at DATA[1]; t_ff +-24 N*m.
+//   kV44  V4.4 4.3 (pp. 155-156): reply as V4.3; t_ff scaled to +-"Motor Max
+//         Torque", a per-motor host-software parameter (4.1, pp. 153-154).
+// All three reply on 0x500 + ID in their worked examples and share the command layout.
+enum class Protocol { kV39, kV43, kV44 };
+
+// "v3.9" / "v4.3" / "v4.4" (also without the "v"); nullopt for anything else.
+std::optional<Protocol> ParseProtocol(const std::string& s);
+const char* ProtocolName(Protocol p);
+
+// Scaling of the MIT frame. The defaults are the V3.9/V4.3 ranges (5.1).
 struct MitRanges {
   double p_min = -12.5, p_max = 12.5;  // rad
   double v_min = -45.0, v_max = 45.0;  // rad/s
@@ -105,6 +115,18 @@ struct MitRanges {
   double kd_min = 0.0, kd_max = 5.0;
   double t_min = -24.0, t_max = 24.0;  // N*m
 };
+
+// Published ranges for a protocol edition.
+//   V3.9 / V4.3: the defaults above.
+//   V4.4: p +-12.566 rad (4.1 text; its 4.4 example still uses 12.5), t_ff
+//         +-max_torque. kp is encoded on a 0..1000 scale: the English text says
+//         1000, the Chinese text and the example say 500. Encoding on 1000 means a
+//         motor that really uses 500 gets HALF the commanded kp, never double.
+//         Callers must still keep kp <= kMaxKpAgreed. kd 0..5 (both texts; the
+//         example's "0~50" is not followed).
+MitRanges RangesFor(Protocol p, double max_torque = 0.0);
+// The kp ceiling every edition agrees on.
+constexpr double kMaxKpAgreed = 500.0;
 
 struct MitCommand {
   double position = 0.0;  // p_des, rad
@@ -141,9 +163,12 @@ CanFrame EncodeMitCommand(uint8_t id, const MitCommand& c, const MitRanges& r = 
 // is not a MIT command.
 std::optional<MitCommand> DecodeMitCommand(const CanFrame& f, const MitRanges& r = {});
 
-// 5.3 reply layout, 0x500 + id.
-CanFrame EncodeMitReply(uint8_t id, const MitState& s, const MitRanges& r = {});
-std::optional<MitState> DecodeMitReply(const CanFrame& f, const MitRanges& r = {});
+// Reply layout, 0x500 + id, per protocol edition (see Protocol). For V3.9,
+// motor_id comes from the frame id; for V4.3/V4.4 from DATA[0].
+CanFrame EncodeMitReply(uint8_t id, const MitState& s, const MitRanges& r = {},
+                        Protocol p = Protocol::kV43);
+std::optional<MitState> DecodeMitReply(const CanFrame& f, const MitRanges& r = {},
+                                       Protocol p = Protocol::kV43);
 
 // Eight-byte single-motor command with DATA[0] = command and zeros elsewhere
 // (0x80, 0x81, 0x92, 0x9A all use this form).
