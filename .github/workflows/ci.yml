@@ -1,0 +1,36 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  cmake:
+    name: CMake + GoogleTest (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generated files are up to date
+        run: |
+          python3 tools/gen_ros2_control.py
+          git diff --exit-code -- urdf config
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+
+  colcon:
+    name: colcon (ROS 2 Jazzy) + mock launch
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/kokalos
+      - name: Build, test, launch the mock robot
+        shell: bash
+        run: |
+          mkdir -p /ws/src && cp -r src/kokalos /ws/src/kokalos
+          /ws/src/kokalos/tools/ci_colcon.sh

@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Everything the ros2_control plugin does, without ROS, so it can be unit
+// tested against the mock buses on any machine.
+//
+// Start-up order (ariadne's kokalos entry, and the Daedalus wiring rules):
+//   Configure: 1. torque off on every motor and servo
+//              2. arm the motors' own comms-loss cut-off (MyActuator 0xB3)
+//              3. read every joint's position
+//              4. set every command to that position ("sync")
+//   Activate:  5. read the pose again, refuse if any joint is outside its limits
+//              6. servos: goal = present position, then torque on
+//              7. motors: start MIT frames at the measured pose, with kp and kd
+//                 ramped from 0 to their set values over enable_ramp_s
+//              8. arm the host watchdog
+// Any fault (watchdog, silent motor or servo, over-speed) cuts torque on
+// every line and latches until Deactivate.
+#pragma once
+
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "kokalos/buses.hpp"
+#include "kokalos/feetech_sts.hpp"
+#include "kokalos/myactuator_mit.hpp"
+#include "kokalos/watchdog.hpp"
+
+namespace kokalos {
+
+struct MotorConfig {
+  std::string name;
+  std::string bus;  // CAN line name, e.g. "can0"
+  uint8_t id = 0;   // 1..32
+  std::string model;
+  myactuator::MitRanges ranges{};
+  double kp = 0.0;  // final MIT gains once the ramp is done
+  double kd = 0.0;
+  // rad/s at the joint. 0 = no extra limit. The X4-36-L is rated at 24 V and
+  // spins faster than rated on the 48 V line, so it gets one (rated 83 rpm).
+  double velocity_limit = 0.0;
+  double position_min = -std::numeric_limits<double>::infinity();
+  double position_max = std::numeric_limits<double>::infinity();
+  double direction = 1.0;  // joint = direction * motor + offset
+  double offset = 0.0;
+};
+
+struct ServoConfig {
+  std::string name;
+  std::string bus;  // serial line name
+  uint8_t id = 0;
+  int zero_counts = 2048;  // counts at joint zero
+  double direction = 1.0;
+  int min_counts = 0;
+  int max_counts = 4095;
+  double speed_unit_rpm = feetech::kDefaultSpeedUnitRpm;
+};
+
+struct CoreOptions {
+  std::chrono::microseconds watchdog_timeout{50000};
+  uint32_t motor_comm_timeout_ms = 100;  // sent with 0xB3; 0 leaves it off
+  double enable_ramp_s = 1.0;
+  int max_missed_replies = 10;  // consecutive cycles before a fault
+  std::chrono::microseconds request_timeout{20000};  // start-up request/reply
+  std::chrono::microseconds read_budget{500};        // per line, per cycle
+  double can_rate_hz = 1000.0;
+  double max_bus_load = 0.75;
+  double overspeed_factor = 1.25;  // fault above factor * velocity_limit
+  bool servo_sync_read = true;
+};
+
+struct JointState {
+  double position = 0.0;
+  double velocity = 0.0;
+  double effort = 0.0;  // N*m for motors; fraction of max (-1..1) for servos
+};
+
+struct JointCommand {
+  double position = std::numeric_limits<double>::quiet_NaN();
+  double velocity = std::numeric_limits<double>::quiet_NaN();
+  double effort = std::numeric_limits<double>::quiet_NaN();
+};
+
+enum class CoreState { kUnconfigured, kInactive, kActive, kFault };
+const char* ToString(CoreState s);
+
+class HardwareCore {
+ public:
+  HardwareCore(CoreOptions opts, std::vector<MotorConfig> motors, std::vector<ServoConfig> servos);
+  ~HardwareCore();
+
+  // Buses are not owned. They must outlive the core.
+  void AttachCan(const std::string& name, CanBus* bus);
+  void AttachSerial(const std::string& name, SerialPort* bus);
+
+  bool Configure(std::string* error, std::vector<std::string>* warnings = nullptr);
+  bool Activate(std::string* error);
+  void Deactivate();
+  bool Read(double now_s);
+  bool Write(double now_s);
+  // Torque off on every line. Safe from any thread; never throws.
+  void CutTorque();
+
+  CoreState State() const;
+  std::string FaultReason() const;
+
+  // Joints: motors first, in config order, then servos.
+  size_t Size() const { return motors_.size() + servos_.size(); }
+  const std::string& Name(size_t i) const;
+  bool IsMotor(size_t i) const { return i < motors_.size(); }
+  JointState& StateOf(size_t i) { return states_[i]; }
+  JointCommand& CommandOf(size_t i) { return commands_[i]; }
+  int MissedReplies(size_t i) const { return missed_[i]; }
+
+ private:
+  bool CheckConfig(std::string* error, std::vector<std::string>* warnings);
+  bool TorqueOffAndCheck(std::string* error);
+  bool ArmMotorTimeouts(std::string* error);
+  bool ReadPose(std::string* error);
+  bool ServoRead(const std::string& bus, const std::vector<size_t>& idx, bool fault_on_missing);
+  void EnableServos();
+  void Fault(const std::string& why);
+  // Wait for replies from `want` (motor ids) on one line; returns those seen.
+  std::map<uint8_t, CanFrame> Collect(CanBus* bus, std::vector<uint8_t> want, uint8_t command,
+                                      std::chrono::microseconds budget);
+  void HandleCanFrame(const std::string& bus, const CanFrame& f, std::vector<bool>* seen);
+
+  double MotorToJoint(size_t i, double motor) const;
+  double JointToMotor(size_t i, double joint) const;
+  double ServoCountsToJoint(size_t s, int counts) const;
+  int JointToServoCounts(size_t s, double joint) const;
+
+  CoreOptions opts_;
+  std::vector<MotorConfig> motors_;
+  std::vector<ServoConfig> servos_;
+  std::map<std::string, CanBus*> can_;
+  std::map<std::string, SerialPort*> serial_;
+  std::map<std::string, std::vector<size_t>> motors_by_bus_;  // indices into motors_
+  std::map<std::string, std::vector<size_t>> servos_by_bus_;  // indices into servos_
+
+  std::vector<JointState> states_;
+  std::vector<JointCommand> commands_;
+  std::vector<double> held_position_;  // last valid position command, joint frame
+  std::vector<int> missed_;
+  std::vector<bool> awaiting_;  // a reply is expected this cycle
+
+  mutable std::mutex state_mu_;
+  CoreState state_ = CoreState::kUnconfigured;
+  std::string fault_reason_;
+  std::timed_mutex serial_mu_;
+  Watchdog watchdog_;
+  double ramp_start_ = -1.0;
+};
+
+}  // namespace kokalos
