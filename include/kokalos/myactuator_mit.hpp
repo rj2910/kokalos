@@ -31,6 +31,9 @@
 //     values. The example reply differs from the command in one byte
 //     (0x65 vs 0x66), which suggests measured values. Treat as measured, but
 //     confirm on the bench.
+//   * Protocol V3.9 (section 5.3, printed p. 87) has the same ranges but a
+//     reply WITHOUT the CAN-id byte: position starts at DATA[0]. This file
+//     decodes the V4.3 layout. Which one a motor sends depends on firmware.
 //   * The ranges in section 5.1 (p +-12.5 rad, v +-45 rad/s, kp 0..500,
 //     kd 0..5, t_ff +-24 N*m) are printed once, for all motors. The document
 //     does not say whether they change per model or firmware. They are lower

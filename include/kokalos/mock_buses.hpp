@@ -23,6 +23,10 @@ struct MockMotorParams {
   double inertia = 0.05;    // kg*m^2 at the output
   double friction = 0.5;    // N*m*s/rad
   double initial_position = 0.0;
+  // Total torque limit of the simulated motor. The protocol bounds only the
+  // t_ff field (+-24 N*m in V3.9/V4.3); it does not say the PD term is capped
+  // by the same number, so the mock does not assume it. See docs/myactuator_mit_limits.md.
+  double peak_torque = 1e9;
   myactuator::MitRanges ranges{};
 };
 

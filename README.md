@@ -80,12 +80,15 @@ Every byte layout cites its source in the code.
 
 These are written in the code where they matter. None of them is filled in by guesswork.
 
-1. **The MIT ranges are printed once for all motors**: p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5,
+1. **The MIT ranges are printed once for all motors** (per-model table and sources:
+   [docs/myactuator_mit_limits.md](docs/myactuator_mit_limits.md)): p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5,
    t_ff ±24 N·m. The document doesn't say whether they change per model. If they are fixed, then
    **feed-forward torque is capped at 24 N·m** (the X10-200 peaks at 200 N·m) and **kp at 500**
    (the MuJoCo model uses 2000 on hip pitch and knee). The ranges are per-motor parameters that default to
    the published values. Changing them must follow a bench measurement.
-2. The MIT reply id `0x500 + id` appears only in the worked example, not in the message-format section.
+2. **The MIT reply layout changed between protocol V3.9 and V4.3**: V4.3 puts the CAN id in byte 0,
+   V3.9 does not. kokalos decodes V4.3; check which one the motor's firmware sends.
+   The MIT reply id `0x500 + id` appears only in the worked example, not in the message-format section.
    The reply fields carry the command's names (`p_des`…); they are read as measured values.
 3. No command to enter or leave motion mode is documented. The driver assumes a `0x400 + id` frame is
    accepted directly and that `0x80` ends it.

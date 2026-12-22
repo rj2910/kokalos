@@ -95,9 +95,10 @@ bool MockCanBus::Send(const CanFrame& f) {
     if (!c) return true;
     m.enabled = true;
     ++m.mit_frames;
-    // 5.1: IqRef = [kp*(p_des-p) + kd*(v_des-v) + t_ff] * KT; torque limited by t range.
+    // 5.1: IqRef = [kp*(p_des-p) + kd*(v_des-v) + t_ff] * KT. Only t_ff is range-limited
+    // by the frame; the total is limited here by the motor's own peak torque.
     double tau = c->kp * (c->position - m.pos) + c->kd * (c->velocity - m.vel) + c->torque;
-    tau = std::clamp(tau, m.p.ranges.t_min, m.p.ranges.t_max);
+    tau = std::clamp(tau, -m.p.peak_torque, m.p.peak_torque);
     m.tau = tau;
     const double acc = (tau - m.p.friction * m.vel) / m.p.inertia;
     m.vel += acc * dt_;
