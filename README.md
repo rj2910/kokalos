@@ -46,6 +46,14 @@ Plain CMake (any OS, no ROS; GoogleTest is fetched if not installed):
 cmake -S . -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
+On Linux this also builds `kokalos_linux_bus_tests`. They run the real SocketCAN and serial code through
+the kernel, with no hardware: a pseudo-terminal stands in for the servo line, and a virtual CAN interface
+for a motor line. The CAN test needs `vcan0` and skips without it; CI creates it and requires the test:
+
+```bash
+sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
+```
+
 As a ROS 2 Jazzy package (adds the plugin, its tests and a launch smoke test). This is what CI runs:
 
 ```bash

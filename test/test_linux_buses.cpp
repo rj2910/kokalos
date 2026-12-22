@@ -48,6 +48,18 @@ void RunFor(HardwareCore* core, double seconds, double period = 0.005) {
   }
 }
 
+// Frames now cross the kernel and a bridge thread, so what kokalos sent shows up
+// on the mock a little later: wait for it, up to `limit`.
+template <typename Pred>
+bool WaitFor(Pred done, std::chrono::milliseconds limit = 200ms) {
+  const auto end = std::chrono::steady_clock::now() + limit;
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > end) return false;
+    std::this_thread::sleep_for(1ms);
+  }
+  return true;
+}
+
 // ----------------------------------------------------------------- serial
 
 // Master end of a pty <-> MockFeetechBus.
@@ -145,7 +157,7 @@ TEST(LinuxSerial, StartUpTrackingAndFaultThroughAPty) {
   RunFor(&core, 1.0);
   EXPECT_EQ(core.State(), CoreState::kFault);
   EXPECT_NE(core.FaultReason().find("wrist_pitch_left"), std::string::npos) << core.FaultReason();
-  EXPECT_FALSE(servos.TorqueEnabled(1)) << "the fault cuts torque through the real port";
+  EXPECT_TRUE(WaitFor([&] { return !servos.TorqueEnabled(1); })) << "the fault cuts torque through the real port";
 }
 
 // -------------------------------------------------------------------- CAN
@@ -230,7 +242,8 @@ TEST(LinuxCan, StartUpTrackingAndFaultThroughVcan) {
   RunFor(&core, 1.0);
   EXPECT_EQ(core.State(), CoreState::kFault);
   EXPECT_NE(core.FaultReason().find("knee_left"), std::string::npos) << core.FaultReason();
-  EXPECT_FALSE(motors.View(1).enabled) << "the fault's 0x80 reached the other motor through vcan0";
+  EXPECT_TRUE(WaitFor([&] { return !motors.View(1).enabled; }))
+      << "the fault's 0x80 reached the other motor through vcan0";
 }
 
 }  // namespace
