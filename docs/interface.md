@@ -19,11 +19,10 @@
 | Motor's own comms-loss cut-off (`0xB3`) | 100 ms | `motor_comm_timeout_ms` | that motor cuts its output |
 | Over-speed (X4-36-L only, 8.69 rad/s) | above 1.25 × the limit | `overspeed_factor` | fault, latched |
 
-With theseus's timeouts (50 ms readings and motor watchdog, 0.2 s heartbeat):
-- **A silent motor:** kokalos cuts torque at about 20 ms, before theseus's 50 ms reading timeout, so
-  theseus's damping failsafe will not get to act. If theseus should damp first, raise
-  `max_missed_replies` above 50 ms' worth of cycles (more than 25 at 500 Hz). That trades a later cut
-  for a controlled one; it is the owner's call.
+Order decided by the owner (2026-12-22): **theseus damps first, kokalos cuts torque as the backstop.**
+- **A silent motor:** theseus's stale-reading check is lowered to 15 ms, so its damping failsafe acts
+  first. kokalos keeps `max_missed_replies` = 10 (about 20 ms at 500 Hz) and cuts torque on every line
+  if the motor is still silent.
 - **A stalled control loop:** the kokalos watchdog and theseus's motor watchdog are both 50 ms; whichever
   fires first wins.
 - **A dead process or a pulled cable:** each motor cuts itself after 100 ms.
