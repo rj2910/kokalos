@@ -52,6 +52,7 @@ class KokalosSystem : public hardware_interface::SystemInterface {
   size_t CoreIndex(size_t k) const { return kind_[k].first ? kind_[k].second : motors_.size() + kind_[k].second; }
 
   bool use_mock_ = false;
+  bool was_damped_ = false;  // for logging the damp once
   double mock_dt_ = 0.002;
   std::vector<MotorConfig> motors_;
   std::vector<ServoConfig> servos_;

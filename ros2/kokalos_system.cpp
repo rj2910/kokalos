@@ -33,7 +33,10 @@ bool GetB(const std::unordered_map<std::string, std::string>& p, const std::stri
   return v == "true" || v == "1" || v == "yes";
 }
 
-const std::set<std::string> kMotorCommands{hi::HW_IF_POSITION, hi::HW_IF_VELOCITY, hi::HW_IF_EFFORT};
+// kp / kd: per-cycle MIT gains (HardwareCore JointCommand); NaN = the configured ones.
+constexpr char kKp[] = "kp";
+constexpr char kKd[] = "kd";
+const std::set<std::string> kMotorCommands{hi::HW_IF_POSITION, hi::HW_IF_VELOCITY, hi::HW_IF_EFFORT, kKp, kKd};
 const std::set<std::string> kServoCommands{hi::HW_IF_POSITION};
 // reply_age: seconds since the actuator's last good reply (HardwareCore JointState).
 constexpr char kReplyAge[] = "reply_age";
@@ -57,6 +60,9 @@ CallbackReturn KokalosSystem::on_init(const hi::HardwareInfo& info) {
     o.max_missed_replies = static_cast<int>(GetD(hp, "max_missed_replies", 10));
     o.read_budget = std::chrono::microseconds(static_cast<int64_t>(GetD(hp, "read_budget_us", 500)));
     o.servo_sync_read = GetB(hp, "servo_sync_read", true);
+    o.damping_kd = GetD(hp, "damping_kd", 3.0);
+    o.stop_lease_path = Get(hp, "stop_lease_path", "");
+    o.stop_lease_timeout_s = GetD(hp, "stop_lease_timeout_ms", 50) / 1000.0;
 
     std::vector<double> motor_init, servo_init;
     std::set<std::string> can_set, serial_set;
@@ -261,6 +267,8 @@ std::vector<hi::CommandInterface> KokalosSystem::export_command_interfaces() {
       JointCommand& c = core_->CommandOf(CoreIndex(k));
       double* ptr = ci.name == hi::HW_IF_POSITION ? &c.position
                     : ci.name == hi::HW_IF_VELOCITY ? &c.velocity
+                    : ci.name == kKp                ? &c.kp
+                    : ci.name == kKd                ? &c.kd
                                                     : &c.effort;
       out.emplace_back(jn.name, ci.name, ptr);
     }
@@ -275,7 +283,13 @@ hi::return_type KokalosSystem::read(const rclcpp::Time& time, const rclcpp::Dura
 }
 
 hi::return_type KokalosSystem::write(const rclcpp::Time& time, const rclcpp::Duration&) {
-  return core_->Write(time.seconds()) ? hi::return_type::OK : hi::return_type::ERROR;
+  const bool ok = core_->Write(time.seconds());
+  const bool damped = core_->Damped();
+  if (damped && !was_damped_) {
+    RCLCPP_WARN(logger_, "kokalos: damping every motor: %s", core_->DampReason().c_str());
+  }
+  was_damped_ = damped;
+  return ok ? hi::return_type::OK : hi::return_type::ERROR;
 }
 
 }  // namespace kokalos

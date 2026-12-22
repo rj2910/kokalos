@@ -33,7 +33,7 @@ TEST(KokalosSystem, MockLifecycle) {
   auto states = sys.export_state_interfaces();
   auto commands = sys.export_command_interfaces();
   EXPECT_EQ(states.size(), 43u * 4);  // position, velocity, effort, reply_age
-  EXPECT_EQ(commands.size(), 23u * 3 + 20u);
+  EXPECT_EQ(commands.size(), 23u * 5 + 20u);  // motors: position, velocity, effort, kp, kd
 
   ASSERT_EQ(sys.on_configure(unconfigured), hardware_interface::CallbackReturn::SUCCESS);
   EXPECT_EQ(sys.core()->State(), CoreState::kInactive);

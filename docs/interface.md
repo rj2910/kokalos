@@ -5,8 +5,9 @@
 - 23 MyActuator motors, motor space: the six linkage motors are `ankle_a_left`, `ankle_b_left`,
   `ankle_a_right`, `ankle_b_right`, `waist_a` and `waist_b`. theseus owns the joint↔motor mapping.
 - Motors: command `position` / `velocity` / `effort` = MIT `p_des` / `v_des` / `t_ff` at the motor
-  output (rad, rad/s, N·m). State: the same three. Gains kp and kd are per-joint parameters, not
-  command interfaces.
+  output (rad, rad/s, N·m), plus `kp` / `kd`, the MIT gains for that cycle. NaN gains mean the joint's
+  configured `kp` / `kd`. Gains are clamped to kp 0…500 and kd 0…5 (the frame's range), and scaled by
+  the enable ramp like the configured ones. State: position, velocity, effort.
 - 20 Feetech servos: command `position`; state `position`, `velocity`, and `effort` (a load fraction, −1…1).
 - Every actuator also has a state interface `reply_age`: seconds since its last good reply, as of the
   latest `read()`, on the controller's clock. kokalos repeats a silent actuator's last position,
@@ -14,6 +15,22 @@
   answered this cycle, and grows by one control period per missed reply until kokalos's own fault
   (`max_missed_replies`, about 20 ms at 500 Hz). theseus damps when it passes 15 ms.
 - A NaN position means "hold the last valid position". NaN velocity or effort is sent as 0.
+
+## Damping
+
+A latched state in which every motor gets kp 0, kd `damping_kd` (hardware param, default 3), t_ff 0,
+and every servo holds where it was. Commands are ignored until it is released. It is not a fault:
+torque stays on, and a fault still cuts torque.
+
+- **Triggers:** `HardwareCore::DampAll(why)` (any thread), or the stop lease below.
+- **Release:** `HardwareCore::Release()`, refused while the lease says stop; or deactivate + activate.
+  Never by itself. On release, commands reset to the current pose and gains ramp up from zero again.
+- **Stop lease** (hardware param `stop_lease_path`): theseus's 64-byte shared-memory file, written by its
+  separate stop process (rj2910/theseus `src/theseus/stop.py`, version 1). Every `write()` reads it and
+  damps if `allow` is 0, if the stop process's alive time is older than `stop_lease_timeout_ms`
+  (default 50), or if no consistent read is possible. Configure fails if the file is missing or isn't a
+  version-1 lease. Without the parameter, kokalos ignores the lease.
+- The plugin logs `kokalos: damping every motor: <reason>` once when damping starts.
 
 ## Timeouts, and the order in which they fire
 

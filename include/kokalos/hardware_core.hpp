@@ -17,10 +17,12 @@
 // every line and latches until Deactivate.
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -28,6 +30,7 @@
 #include "kokalos/buses.hpp"
 #include "kokalos/feetech_sts.hpp"
 #include "kokalos/myactuator_mit.hpp"
+#include "kokalos/stop_lease.hpp"
 #include "kokalos/watchdog.hpp"
 
 namespace kokalos {
@@ -77,6 +80,13 @@ struct CoreOptions {
   double max_bus_load = 0.75;
   double overspeed_factor = 1.25;  // fault above factor * velocity_limit
   bool servo_sync_read = true;
+  // Damping: every motor gets kp 0, kd damping_kd, t_ff 0; servos hold.
+  double damping_kd = 3.0;
+  // theseus's stop lease (stop_lease.hpp). Empty = not used. When set, every
+  // Write() damps if the lease says stop, can't be read, or its stop process
+  // has not renewed it for stop_lease_timeout_s.
+  std::string stop_lease_path;
+  double stop_lease_timeout_s = 0.05;
 };
 
 struct JointState {
@@ -93,6 +103,11 @@ struct JointCommand {
   double position = std::numeric_limits<double>::quiet_NaN();
   double velocity = std::numeric_limits<double>::quiet_NaN();
   double effort = std::numeric_limits<double>::quiet_NaN();
+  // Per-cycle MIT gains for motors (ignored for servos). NaN = the configured
+  // MotorConfig kp/kd. Clamped to kp <= 500 and the frame's kd range, and scaled
+  // by the enable ramp like the configured gains.
+  double kp = std::numeric_limits<double>::quiet_NaN();
+  double kd = std::numeric_limits<double>::quiet_NaN();
 };
 
 enum class CoreState { kUnconfigured, kInactive, kActive, kFault };
@@ -114,6 +129,17 @@ class HardwareCore {
   bool Write(double now_s);
   // Torque off on every line. Safe from any thread; never throws.
   void CutTorque();
+
+  // Damp every motor (kp 0, kd damping_kd, t_ff 0) and hold the servos, from the
+  // next Write() on. Latched: commands are ignored until Release() or the next
+  // Activate(). Safe from any thread. A fault still wins: it cuts torque.
+  void DampAll(const std::string& why);
+  // Back to commands: the commands are reset to the current pose, gains ramp up
+  // again from zero. Refused unless active, and while the stop lease (if used)
+  // still says stop. Call it from the thread that runs Read()/Write().
+  bool Release(std::string* error);
+  bool Damped() const { return damped_.load(); }
+  std::string DampReason() const;
 
   CoreState State() const;
   std::string FaultReason() const;
@@ -167,6 +193,11 @@ class HardwareCore {
   std::timed_mutex serial_mu_;
   Watchdog watchdog_;
   double ramp_start_ = -1.0;
+
+  std::atomic<bool> damped_{false};
+  std::string damp_reason_;  // guarded by state_mu_
+  bool damp_applied_ = false;  // Write() has captured the servo hold pose; Write thread only
+  std::unique_ptr<StopLease> lease_;
 };
 
 }  // namespace kokalos

@@ -109,7 +109,7 @@ def block(mock: bool) -> str:
     out.append("    </hardware>")
     for name, model, line, mid, lim, start in MOTORS:
         out.append(f'    <joint name="{name}">')
-        for ci in ("position", "velocity", "effort"):
+        for ci in ("position", "velocity", "effort", "kp", "kd"):
             out.append(f'      <command_interface name="{ci}"/>')
         for si in ("position", "velocity", "effort", "reply_age"):
             out.append(f'      <state_interface name="{si}"/>')

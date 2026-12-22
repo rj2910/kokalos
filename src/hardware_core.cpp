@@ -302,6 +302,11 @@ bool HardwareCore::ServoRead(const std::string& bus, const std::vector<size_t>& 
 bool HardwareCore::Configure(std::string* error, std::vector<std::string>* warnings) {
   watchdog_.Stop();
   if (!CheckConfig(error, warnings)) return false;
+  lease_.reset();
+  if (!opts_.stop_lease_path.empty()) {
+    lease_ = StopLease::Open(opts_.stop_lease_path, error);
+    if (!lease_) return false;
+  }
   if (!TorqueOffAndCheck(error)) return false;     // 1
   if (!ArmMotorTimeouts(error)) return false;      // 2
   if (!ReadPose(error)) return false;              // 3
@@ -359,6 +364,13 @@ bool HardwareCore::Activate(std::string* error) {
   }
   EnableServos();       // 6
   ramp_start_ = -1.0;   // 7 starts on the first Write
+  {
+    // Re-activation releases a damp; the lease, if used, is checked again on the first Write.
+    std::lock_guard<std::mutex> l(state_mu_);
+    damped_ = false;
+    damp_reason_.clear();
+    damp_applied_ = false;
+  }
   {
     std::lock_guard<std::mutex> l(state_mu_);
     state_ = CoreState::kActive;
@@ -503,11 +515,54 @@ bool HardwareCore::ReadOnce() {
   return State() != CoreState::kFault;
 }
 
+void HardwareCore::DampAll(const std::string& why) {
+  std::lock_guard<std::mutex> l(state_mu_);
+  if (damped_) return;  // keep the first reason
+  damp_reason_ = why;
+  damped_ = true;
+}
+
+std::string HardwareCore::DampReason() const {
+  std::lock_guard<std::mutex> l(state_mu_);
+  return damp_reason_;
+}
+
+bool HardwareCore::Release(std::string* error) {
+  if (State() != CoreState::kActive) {
+    *error = std::string("release needs the active state, not ") + ToString(State());
+    return false;
+  }
+  if (lease_) {
+    const std::string v = lease_->Verdict(MonotonicSeconds(), opts_.stop_lease_timeout_s);
+    if (!v.empty()) { *error = "not released: " + v; return false; }
+  }
+  for (size_t i = 0; i < Size(); ++i) {
+    held_position_[i] = states_[i].position;
+    commands_[i] = JointCommand{};
+    commands_[i].position = states_[i].position;
+  }
+  ramp_start_ = -1.0;  // gains ramp up from zero again
+  std::lock_guard<std::mutex> l(state_mu_);
+  damped_ = false;
+  damp_reason_.clear();
+  damp_applied_ = false;
+  return true;
+}
+
 bool HardwareCore::Write(double now_s) {
   const CoreState st = State();
   if (st == CoreState::kFault) return false;
   if (st != CoreState::kActive) return true;
   watchdog_.Kick();
+  if (lease_ && !damped_) {
+    const std::string v = lease_->Verdict(MonotonicSeconds(), opts_.stop_lease_timeout_s);
+    if (!v.empty()) DampAll(v);
+  }
+  const bool damp = damped_;
+  if (damp && !damp_applied_) {  // hold every servo where it is now
+    for (size_t j = motors_.size(); j < Size(); ++j) held_position_[j] = states_[j].position;
+    damp_applied_ = true;
+  }
   if (ramp_start_ < 0) ramp_start_ = now_s;
   const double alpha =
       opts_.enable_ramp_s > 0 ? std::clamp((now_s - ramp_start_) / opts_.enable_ramp_s, 0.0, 1.0) : 1.0;
@@ -517,6 +572,14 @@ bool HardwareCore::Write(double now_s) {
     for (size_t i : idx) {
       const auto& m = motors_[i];
       JointCommand& c = commands_[i];
+      if (damp) {
+        mya::MitCommand mc;  // p_des is ignored with kp 0; send the measured pose anyway
+        mc.position = JointToMotor(i, states_[i].position);
+        mc.kd = std::min(opts_.damping_kd, m.ranges.kd_max);
+        b->Send(mya::EncodeMitCommand(m.id, mc, m.ranges));
+        awaiting_[i] = true;
+        continue;
+      }
       if (std::isfinite(c.position)) held_position_[i] = std::clamp(c.position, m.position_min, m.position_max);
       double v = Or(c.velocity, 0.0);
       if (m.velocity_limit > 0) v = std::clamp(v, -m.velocity_limit, m.velocity_limit);
@@ -524,8 +587,10 @@ bool HardwareCore::Write(double now_s) {
       mc.position = JointToMotor(i, held_position_[i]);
       mc.velocity = v / m.direction;
       mc.torque = alpha * Or(c.effort, 0.0) / m.direction;
-      mc.kp = alpha * m.kp;
-      mc.kd = alpha * m.kd;
+      const double kp = std::isfinite(c.kp) ? std::clamp(c.kp, 0.0, std::min(mya::kMaxKpAgreed, m.ranges.kp_max)) : m.kp;
+      const double kd = std::isfinite(c.kd) ? std::clamp(c.kd, 0.0, m.ranges.kd_max) : m.kd;
+      mc.kp = alpha * kp;
+      mc.kd = alpha * kd;
       b->Send(mya::EncodeMitCommand(m.id, mc, m.ranges));
       awaiting_[i] = true;
     }
@@ -535,7 +600,7 @@ bool HardwareCore::Write(double now_s) {
     std::vector<std::pair<uint8_t, ft::Bytes>> goals;
     for (size_t s : idx) {
       const size_t j = motors_.size() + s;
-      if (std::isfinite(commands_[j].position)) held_position_[j] = commands_[j].position;
+      if (!damp && std::isfinite(commands_[j].position)) held_position_[j] = commands_[j].position;
       const int counts = JointToServoCounts(s, held_position_[j]);
       goals.push_back({servos_[s].id, ft::Le16(ft::EncodeSignMagnitude(counts, 15))});
     }

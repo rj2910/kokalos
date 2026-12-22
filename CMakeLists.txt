@@ -30,6 +30,7 @@ add_library(kokalos_core
   src/mock_buses.cpp
   src/watchdog.cpp
   src/hardware_core.cpp
+  src/stop_lease.cpp
 )
 target_include_directories(kokalos_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

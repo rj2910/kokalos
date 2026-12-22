@@ -2,6 +2,9 @@
 // Start-up order, sync, ramp and fault handling against the mock buses.
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 
 #include "kokalos/hardware_core.hpp"
@@ -405,4 +408,230 @@ TEST(HardwareCore, ReplyAgeShowsASilentMotorBeforeTheFault) {
   }
   EXPECT_GE(seen_15ms, 0.015) << "a 15 ms check sees it before kokalos faults";
   EXPECT_EQ(r.core->State(), CoreState::kFault);
+}
+
+// ------------------------------------------------------ per-cycle gains, damping
+
+namespace {
+// The last MIT frame the host sent to motor `id`, decoded.
+mya::MitCommand LastMit(const MockCanBus& bus, uint8_t id) {
+  const auto log = bus.SentLog();
+  for (auto it = log.rbegin(); it != log.rend(); ++it) {
+    if (it->id == mya::kMitCommandBase + id) return *mya::DecodeMitCommand(*it);
+  }
+  ADD_FAILURE() << "no MIT frame to motor " << int(id);
+  return {};
+}
+// The last goal-position value written to servo `id`.
+int LastGoal(const MockFeetechBus& bus, uint8_t id) {
+  int goal = -1;
+  for (const auto& e : bus.WriteLog()) {
+    if (e.id == id && e.address == ft::reg::kGoalPosition) goal = e.value;
+  }
+  return goal;
+}
+void RunCycles(Rig& r, double* t, int n) {
+  for (int k = 0; k < n; ++k, *t += 0.002) r.Cycle(*t);
+}
+}  // namespace
+
+TEST(HardwareCoreGains, PerCycleGainsOverrideCapAndRamp) {
+  Rig r;
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 0.0;
+  RunCycles(r, &t, 100);  // past the 0.1 s ramp
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 50.0, 0.2) << "NaN = the configured kp";
+  EXPECT_NEAR(LastMit(r.can0, 1).kd, 2.0, 0.01);
+
+  r.core->CommandOf(0).kp = 120.0;
+  r.core->CommandOf(0).kd = 0.5;
+  RunCycles(r, &t, 1);
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 120.0, 0.2);
+  EXPECT_NEAR(LastMit(r.can0, 1).kd, 0.5, 0.01);
+  EXPECT_NEAR(LastMit(r.can0, 2).kp, 50.0, 0.2) << "only that motor";
+
+  r.core->CommandOf(0).kp = 900.0;  // above the 500 every edition agrees on
+  r.core->CommandOf(0).kd = 9.0;    // above the frame's 5
+  RunCycles(r, &t, 1);
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 500.0, 0.2);
+  EXPECT_NEAR(LastMit(r.can0, 1).kd, 5.0, 0.01);
+  r.core->CommandOf(0).kp = -3.0;
+  RunCycles(r, &t, 1);
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 0.0, 0.2);
+}
+
+TEST(HardwareCoreGains, RampBoundsPerCycleGains) {
+  Rig r;
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  r.core->CommandOf(0).kp = 200.0;
+  double t = 0.0;
+  RunCycles(r, &t, 1);   // first Write: ramp at 0
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 0.0, 0.2);
+  RunCycles(r, &t, 25);  // t = 0.05 s of a 0.1 s ramp
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 100.0, 5.0);
+}
+
+TEST(HardwareCoreDamp, DampAllLatchesAndHoldsServos) {
+  Rig r;
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 0.0;
+  RunCycles(r, &t, 100);
+  const int servo_goal = LastGoal(r.wrist, 1);
+
+  r.core->DampAll("test stop");
+  r.core->CommandOf(0).position = 1.0;  // ignored while damped
+  r.core->CommandOf(0).kp = 300.0;
+  r.core->CommandOf(0).effort = 10.0;
+  r.core->CommandOf(3).position = 0.5;  // the wrist servo
+  RunCycles(r, &t, 50);
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_EQ(r.core->DampReason(), "test stop");
+  EXPECT_EQ(r.core->State(), CoreState::kActive) << "damping is not a fault";
+  for (uint8_t id : {1, 2}) {
+    const auto mc = LastMit(r.can0, id);
+    EXPECT_NEAR(mc.kp, 0.0, 0.2);
+    EXPECT_NEAR(mc.kd, 3.0, 0.01);
+    EXPECT_NEAR(mc.torque, 0.0, 0.02);
+    EXPECT_NEAR(mc.velocity, 0.0, 0.02);
+  }
+  EXPECT_LT(std::abs(r.core->StateOf(0).position), 0.05) << "motor did not chase the ignored command";
+  EXPECT_EQ(LastGoal(r.wrist, 1), servo_goal) << "servo holds";
+  r.core->DampAll("second reason");
+  EXPECT_EQ(r.core->DampReason(), "test stop") << "first reason kept";
+
+  ASSERT_TRUE(r.core->Release(&err)) << err;
+  EXPECT_FALSE(r.core->Damped());
+  EXPECT_NEAR(r.core->CommandOf(0).position, r.core->StateOf(0).position, 1e-9) << "commands reset to the pose";
+  EXPECT_TRUE(std::isnan(r.core->CommandOf(0).kp));
+  RunCycles(r, &t, 1);
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 0.0, 0.2) << "gains ramp up again from zero";
+  RunCycles(r, &t, 100);
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 50.0, 0.2);
+}
+
+TEST(HardwareCoreDamp, FaultStillCutsTorqueWhileDamped) {
+  Rig r;
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 0.0;
+  RunCycles(r, &t, 10);
+  r.core->DampAll("stop");
+  RunCycles(r, &t, 5);
+  r.can1.SetSilent(4, true);
+  RunCycles(r, &t, 20);
+  EXPECT_EQ(r.core->State(), CoreState::kFault);
+  EXPECT_FALSE(r.can0.View(1).enabled);
+  EXPECT_FALSE(r.core->Release(&err)) << "no release out of a fault";
+}
+
+TEST(HardwareCoreDamp, ReactivateReleases) {
+  Rig r;
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  r.core->DampAll("stop");
+  r.core->Deactivate();
+  ASSERT_TRUE(r.core->Activate(&err)) << err;
+  EXPECT_FALSE(r.core->Damped());
+}
+
+// ------------------------------------------------------------- the stop lease
+
+namespace {
+// A theseus stop lease, version 1 (rj2910/theseus src/theseus/stop.py).
+struct LeaseFile {
+  std::string path;
+  uint64_t seq = 0;
+  explicit LeaseFile(const std::string& name, uint32_t magic = StopLease::kMagic) {
+    path = ::testing::TempDir() + name;
+    std::vector<uint8_t> b(StopLease::kSize, 0);
+    const uint32_t header[2] = {magic, StopLease::kVersion};
+    std::memcpy(b.data(), header, 8);
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    std::fwrite(b.data(), 1, b.size(), f);
+    std::fclose(f);
+  }
+  ~LeaseFile() { std::remove(path.c_str()); }
+  // Like StopProcess.write_stop: seq odd while writing, even when done.
+  void Write(double alive, bool allow, uint32_t reason) {
+    std::FILE* f = std::fopen(path.c_str(), "r+b");
+    std::fseek(f, StopLease::kStopOffset, SEEK_SET);
+    seq += 2;
+    const double seen = alive;
+    const uint32_t a = allow ? 1 : 0;
+    std::fwrite(&seq, 8, 1, f);
+    std::fwrite(&alive, 8, 1, f);
+    std::fwrite(&seen, 8, 1, f);
+    std::fwrite(&a, 4, 1, f);
+    std::fwrite(&reason, 4, 1, f);
+    std::fclose(f);
+  }
+};
+
+CoreOptions WithLease(const std::string& path) {
+  CoreOptions o = Rig::Options();
+  o.stop_lease_path = path;
+  return o;
+}
+}  // namespace
+
+TEST(HardwareCoreLease, DampsOnStopAndOnALostStopProcess) {
+  LeaseFile lease("kokalos_lease_a");
+  lease.Write(MonotonicSeconds(), true, 0);
+  Rig r(WithLease(lease.path));
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 0.0;
+  for (int k = 0; k < 20; ++k, t += 0.002) {
+    lease.Write(MonotonicSeconds(), true, 0);  // the stop process renews every cycle
+    r.Cycle(t);
+  }
+  EXPECT_FALSE(r.core->Damped()) << r.core->DampReason();
+
+  lease.Write(MonotonicSeconds(), false, 1);  // stop button
+  r.Cycle(t);
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_EQ(r.core->DampReason(), "stop lease: stop button");
+  EXPECT_FALSE(r.core->Release(&err));
+  EXPECT_NE(err.find("stop button"), std::string::npos) << err;
+
+  lease.Write(MonotonicSeconds(), true, 0);  // "clear"
+  ASSERT_TRUE(r.core->Release(&err)) << err;
+  r.Cycle(t += 0.002);
+  EXPECT_FALSE(r.core->Damped());
+
+  lease.Write(MonotonicSeconds() - 0.2, true, 0);  // stop process stopped renewing 200 ms ago
+  r.Cycle(t += 0.002);
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_NE(r.core->DampReason().find("stop process lost"), std::string::npos) << r.core->DampReason();
+  lease.Write(MonotonicSeconds(), true, 0);
+  r.Cycle(t += 0.002);
+  EXPECT_TRUE(r.core->Damped()) << "a fresh lease does not release by itself";
+}
+
+TEST(HardwareCoreLease, ActivateWithoutOperatorDampsFromTheFirstWrite) {
+  LeaseFile lease("kokalos_lease_b");
+  lease.Write(MonotonicSeconds(), false, 3);  // no operator heard yet
+  Rig r(WithLease(lease.path));
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  r.Cycle(0.0);
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_EQ(r.core->DampReason(), "stop lease: no operator heard yet");
+  EXPECT_NEAR(LastMit(r.can0, 1).kp, 0.0, 0.2);
+}
+
+TEST(HardwareCoreLease, ConfigureRefusesABadLease) {
+  std::string err;
+  Rig missing(WithLease(::testing::TempDir() + "kokalos_no_such_lease"));
+  EXPECT_FALSE(missing.core->Configure(&err));
+  EXPECT_NE(err.find("stop lease"), std::string::npos) << err;
+
+  LeaseFile wrong("kokalos_lease_c", 0x12345678);
+  Rig bad(WithLease(wrong.path));
+  EXPECT_FALSE(bad.core->Configure(&err));
+  EXPECT_NE(err.find("not a theseus stop lease"), std::string::npos) << err;
+  EXPECT_FALSE(bad.can0.View(1).enabled);
 }
