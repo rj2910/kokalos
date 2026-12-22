@@ -78,7 +78,7 @@ TEST(KokalosSystem, MockLifecycle) {
 TEST(KokalosSystem, RejectsUnknownInterface) {
   auto infos = hardware_interface::parse_control_resources_from_urdf(ReadFile(KOKALOS_TEST_URDF));
   hardware_interface::InterfaceInfo bad;
-  bad.name = "kp";
+  bad.name = "stiffness";  // not an interface kokalos offers (kp and kd are)
   infos[0].joints[0].command_interfaces.push_back(bad);
   KokalosSystem sys;
   EXPECT_EQ(sys.on_init(infos[0]), hardware_interface::CallbackReturn::ERROR);
