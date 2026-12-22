@@ -81,7 +81,9 @@ Every byte layout cites its source in the code.
 These are written in the code where they matter. None of them is filled in by guesswork.
 
 1. **The MIT ranges are printed once for all motors** (per-model table and sources:
-   [docs/myactuator_mit_limits.md](docs/myactuator_mit_limits.md)): p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5,
+   [docs/myactuator_mit_limits.md](docs/myactuator_mit_limits.md)). **Protocol V4.4 changes the
+   torque scale** to each motor's own "Max Torque" setting instead of ±24 N·m. kokalos defaults to
+   ±24; on V4.4 firmware, set `mit_t_max` per joint, or the torque sent is wrong.: p ±12.5 rad, v ±45 rad/s, kp 0–500, kd 0–5,
    t_ff ±24 N·m. The document doesn't say whether they change per model. If they are fixed, then
    **feed-forward torque is capped at 24 N·m** (the X10-200 peaks at 200 N·m) and **kp at 500**
    (the MuJoCo model uses 2000 on hip pitch and knee). The ranges are per-motor parameters that default to

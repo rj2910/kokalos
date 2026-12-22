@@ -93,6 +93,11 @@ constexpr uint16_t kEncoderData = 0x4000;
 }  // namespace err
 
 // Scaling of the MIT frame (5.1). Defaults are the published values.
+// Defaults are the V3.9/V4.3 ranges. Protocol V4.4 (section 4.1, printed pp. 153-154)
+// scales t_ff to +-"Motor Max Torque", a per-motor host-software parameter, and gives
+// kp as 0-1000 in English but 0-500 in Chinese. On V4.4 firmware, set t_max/t_min
+// per motor (joint param mit_t_max) to that motor's Max Torque, or the motor applies
+// a different torque from the one commanded. See docs/myactuator_mit_limits.md.
 struct MitRanges {
   double p_min = -12.5, p_max = 12.5;  // rad
   double v_min = -45.0, v_max = 45.0;  // rad/s
