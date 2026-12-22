@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -198,6 +199,11 @@ class HardwareCore {
   std::string damp_reason_;  // guarded by state_mu_
   bool damp_applied_ = false;  // Write() has captured the servo hold pose; Write thread only
   std::unique_ptr<StopLease> lease_;
+  // The last consistent stop record read since Activate(). A failed or torn read
+  // keeps it, so only its age (stop_lease_timeout_s) can turn read failures into
+  // a damp; theseus's writer may be preempted mid-record.
+  std::optional<StopLease::Stop> lease_last_good_;
+  std::string LeaseVerdict();
 };
 
 }  // namespace kokalos

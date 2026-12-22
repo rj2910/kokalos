@@ -87,16 +87,14 @@ const char* StopLease::ReasonText(uint32_t reason) {
   }
 }
 
-std::string StopLease::Verdict(double now_s, double max_age_s) const {
-  const auto s = ReadStop();
-  if (!s) return "stop lease: no consistent read";
-  const double age = now_s - s->alive;
+std::string StopLease::VerdictFor(const Stop& s, double now_s, double max_age_s) {
+  const double age = now_s - s.alive;
   if (age > max_age_s) {
     std::ostringstream e;
     e << "stop lease: stop process lost (" << static_cast<int>(age * 1000) << " ms)";
     return e.str();
   }
-  if (!s->allow) return std::string("stop lease: ") + ReasonText(s->reason);
+  if (!s.allow) return std::string("stop lease: ") + ReasonText(s.reason);
   return "";
 }
 

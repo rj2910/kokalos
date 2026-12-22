@@ -370,6 +370,7 @@ bool HardwareCore::Activate(std::string* error) {
     damped_ = false;
     damp_reason_.clear();
     damp_applied_ = false;
+    lease_last_good_.reset();  // a record must be read again after this activation
   }
   {
     std::lock_guard<std::mutex> l(state_mu_);
@@ -515,6 +516,12 @@ bool HardwareCore::ReadOnce() {
   return State() != CoreState::kFault;
 }
 
+std::string HardwareCore::LeaseVerdict() {
+  if (const auto s = lease_->ReadStop()) lease_last_good_ = s;
+  if (!lease_last_good_) return "stop lease: no consistent read since activation";
+  return StopLease::VerdictFor(*lease_last_good_, MonotonicSeconds(), opts_.stop_lease_timeout_s);
+}
+
 void HardwareCore::DampAll(const std::string& why) {
   std::lock_guard<std::mutex> l(state_mu_);
   if (damped_) return;  // keep the first reason
@@ -533,7 +540,7 @@ bool HardwareCore::Release(std::string* error) {
     return false;
   }
   if (lease_) {
-    const std::string v = lease_->Verdict(MonotonicSeconds(), opts_.stop_lease_timeout_s);
+    const std::string v = LeaseVerdict();
     if (!v.empty()) { *error = "not released: " + v; return false; }
   }
   for (size_t i = 0; i < Size(); ++i) {
@@ -555,7 +562,7 @@ bool HardwareCore::Write(double now_s) {
   if (st != CoreState::kActive) return true;
   watchdog_.Kick();
   if (lease_ && !damped_) {
-    const std::string v = lease_->Verdict(MonotonicSeconds(), opts_.stop_lease_timeout_s);
+    const std::string v = LeaseVerdict();
     if (!v.empty()) DampAll(v);
   }
   const bool damp = damped_;
