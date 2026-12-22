@@ -8,6 +8,11 @@
   output (rad, rad/s, N·m). State: the same three. Gains kp and kd are per-joint parameters, not
   command interfaces.
 - 20 Feetech servos: command `position`; state `position`, `velocity`, and `effort` (a load fraction, −1…1).
+- Every actuator also has a state interface `reply_age`: seconds since its last good reply, as of the
+  latest `read()`, on the controller's clock. kokalos repeats a silent actuator's last position,
+  velocity and effort, so `reply_age` is the way to see it go quiet. It is 0 for an actuator that
+  answered this cycle, and grows by one control period per missed reply until kokalos's own fault
+  (`max_missed_replies`, about 20 ms at 500 Hz). theseus damps when it passes 15 ms.
 - A NaN position means "hold the last valid position". NaN velocity or effort is sent as 0.
 
 ## Timeouts, and the order in which they fire

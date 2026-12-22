@@ -379,3 +379,30 @@ TEST(HardwareCoreProtocol, KpAbove500RefusedEvenOnV44) {
   EXPECT_FALSE(core.Configure(&err));
   EXPECT_NE(err.find("kp above 500"), std::string::npos) << err;
 }
+
+// ---------------------------------------------------------------- reply_age
+
+TEST(HardwareCore, ReplyAgeShowsASilentMotorBeforeTheFault) {
+  CoreOptions o = Rig::Options();
+  Rig r(o);
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  double t = 10.0;  // controller clock: any origin
+  for (int k = 0; k < 5; ++k, t += 0.002) r.Cycle(t);
+  for (size_t i = 0; i < r.core->Size(); ++i) {
+    EXPECT_DOUBLE_EQ(r.core->StateOf(i).reply_age, 0.0) << r.core->Name(i);
+  }
+  r.can1.SetSilent(4, true);  // elbow_left, index 2
+  double seen_15ms = -1;
+  for (int k = 0; k < 30 && r.core->State() == CoreState::kActive; ++k, t += 0.002) {
+    r.Cycle(t);
+    if (r.core->State() != CoreState::kActive) break;
+    const double age = r.core->StateOf(2).reply_age;
+    // The first cycle still reads the reply to the command sent before the cut.
+    EXPECT_NEAR(age, 0.002 * k, 1e-9);
+    EXPECT_DOUBLE_EQ(r.core->StateOf(0).reply_age, 0.0) << "healthy motors stay fresh";
+    if (age >= 0.015 && seen_15ms < 0) seen_15ms = age;
+  }
+  EXPECT_GE(seen_15ms, 0.015) << "a 15 ms check sees it before kokalos faults";
+  EXPECT_EQ(r.core->State(), CoreState::kFault);
+}

@@ -239,6 +239,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x10-200</param>
       <param name="bus">can0</param>
@@ -256,6 +257,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">rh-25</param>
       <param name="bus">can0</param>
@@ -273,6 +275,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can0</param>
@@ -290,6 +293,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x10-200</param>
       <param name="bus">can0</param>
@@ -307,6 +311,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can0</param>
@@ -324,6 +329,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can0</param>
@@ -341,6 +347,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x10-200</param>
       <param name="bus">can1</param>
@@ -358,6 +365,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">rh-25</param>
       <param name="bus">can1</param>
@@ -375,6 +383,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can1</param>
@@ -392,6 +401,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x10-200</param>
       <param name="bus">can1</param>
@@ -409,6 +419,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can1</param>
@@ -426,6 +437,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can1</param>
@@ -443,6 +455,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x6-60</param>
       <param name="bus">can2</param>
@@ -460,6 +473,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can2</param>
@@ -477,6 +491,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x8-120</param>
       <param name="bus">can2</param>
@@ -494,6 +509,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x6-60</param>
       <param name="bus">can3</param>
@@ -511,6 +527,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x6-60</param>
       <param name="bus">can3</param>
@@ -528,6 +545,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x4-36-l</param>
       <param name="bus">can3</param>
@@ -546,6 +564,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x4-36-l</param>
       <param name="bus">can3</param>
@@ -564,6 +583,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x6-60</param>
       <param name="bus">can4</param>
@@ -581,6 +601,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x6-60</param>
       <param name="bus">can4</param>
@@ -598,6 +619,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x4-36-l</param>
       <param name="bus">can4</param>
@@ -616,6 +638,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">myactuator</param>
       <param name="model">x4-36-l</param>
       <param name="bus">can4</param>
@@ -632,6 +655,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -643,6 +667,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -654,6 +679,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -665,6 +691,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -676,6 +703,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -687,6 +715,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -698,6 +727,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -709,6 +739,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3250</param>
       <param name="bus">servo_12v</param>
@@ -720,6 +751,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -731,6 +763,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -742,6 +775,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -753,6 +787,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -764,6 +799,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -775,6 +811,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -786,6 +823,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -797,6 +835,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -808,6 +847,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -819,6 +859,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -830,6 +871,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>
@@ -841,6 +883,7 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
       <state_interface name="effort"/>
+      <state_interface name="reply_age"/>
       <param name="type">feetech</param>
       <param name="model">sts3032</param>
       <param name="bus">servo_6v</param>

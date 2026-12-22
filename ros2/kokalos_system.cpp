@@ -35,7 +35,9 @@ bool GetB(const std::unordered_map<std::string, std::string>& p, const std::stri
 
 const std::set<std::string> kMotorCommands{hi::HW_IF_POSITION, hi::HW_IF_VELOCITY, hi::HW_IF_EFFORT};
 const std::set<std::string> kServoCommands{hi::HW_IF_POSITION};
-const std::set<std::string> kStates{hi::HW_IF_POSITION, hi::HW_IF_VELOCITY, hi::HW_IF_EFFORT};
+// reply_age: seconds since the actuator's last good reply (HardwareCore JointState).
+constexpr char kReplyAge[] = "reply_age";
+const std::set<std::string> kStates{hi::HW_IF_POSITION, hi::HW_IF_VELOCITY, hi::HW_IF_EFFORT, kReplyAge};
 
 }  // namespace
 
@@ -243,6 +245,7 @@ std::vector<hi::StateInterface> KokalosSystem::export_state_interfaces() {
       JointState& s = core_->StateOf(CoreIndex(k));
       double* ptr = si.name == hi::HW_IF_POSITION ? &s.position
                     : si.name == hi::HW_IF_VELOCITY ? &s.velocity
+                    : si.name == kReplyAge          ? &s.reply_age
                                                     : &s.effort;
       out.emplace_back(jn.name, si.name, ptr);
     }

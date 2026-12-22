@@ -83,6 +83,10 @@ struct JointState {
   double position = 0.0;
   double velocity = 0.0;
   double effort = 0.0;  // N*m for motors; fraction of max (-1..1) for servos
+  // Seconds since this actuator's last good reply, as of the latest Read().
+  // kokalos repeats a silent actuator's last state, so this is the only way a
+  // controller can see it go quiet before kokalos's own missed-reply fault.
+  double reply_age = 0.0;
 };
 
 struct JointCommand {
@@ -106,7 +110,7 @@ class HardwareCore {
   bool Configure(std::string* error, std::vector<std::string>* warnings = nullptr);
   bool Activate(std::string* error);
   void Deactivate();
-  bool Read(double now_s);
+  bool Read(double now_s);  // now_s: the controller's clock, used for reply_age
   bool Write(double now_s);
   // Torque off on every line. Safe from any thread; never throws.
   void CutTorque();
@@ -133,6 +137,7 @@ class HardwareCore {
   // Wait for replies from `want` (motor ids) on one line; returns those seen.
   std::map<uint8_t, CanFrame> Collect(CanBus* bus, std::vector<uint8_t> want, uint8_t command,
                                       std::chrono::microseconds budget);
+  bool ReadOnce();
   void HandleCanFrame(const std::string& bus, const CanFrame& f, std::vector<bool>* seen);
 
   double MotorToJoint(size_t i, double motor) const;
@@ -152,6 +157,8 @@ class HardwareCore {
   std::vector<JointCommand> commands_;
   std::vector<double> held_position_;  // last valid position command, joint frame
   std::vector<int> missed_;
+  std::vector<double> last_reply_s_;  // Read() time of the last good reply; NaN = not yet
+  double now_s_ = std::numeric_limits<double>::quiet_NaN();  // set during Read() only
   std::vector<bool> awaiting_;  // a reply is expected this cycle
 
   mutable std::mutex state_mu_;

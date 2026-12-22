@@ -2,6 +2,7 @@
 #include "kokalos/hardware_core.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <sstream>
 
@@ -66,6 +67,7 @@ HardwareCore::HardwareCore(CoreOptions opts, std::vector<MotorConfig> motors, st
   commands_.resize(n);
   held_position_.assign(n, 0.0);
   missed_.assign(n, 0);
+  last_reply_s_.assign(n, std::numeric_limits<double>::quiet_NaN());
   awaiting_.assign(n, false);
   for (auto& m : motors_) {
     if (m.protocol == mya::Protocol::kV44) {  // V4.4 4.1: t_ff spans +-Motor Max Torque
@@ -287,6 +289,7 @@ bool HardwareCore::ServoRead(const std::string& bus, const std::vector<size_t>& 
       continue;
     }
     missed_[j] = 0;
+    last_reply_s_[j] = now_s_;
     states_[j].position = ServoCountsToJoint(s, fb->position_counts);
     states_[j].velocity = servos_[s].direction * fb->speed_raw * servos_[s].speed_unit_rpm * 2.0 * kPi / 60.0;
     states_[j].effort = servos_[s].direction * fb->load_raw * 0.001;
@@ -306,6 +309,7 @@ bool HardwareCore::Configure(std::string* error, std::vector<std::string>* warni
     held_position_[i] = states_[i].position;
     commands_[i] = {states_[i].position, 0.0, 0.0};
     missed_[i] = 0;
+    last_reply_s_[i] = std::numeric_limits<double>::quiet_NaN();  // the pose read just heard it
   }
   std::lock_guard<std::mutex> l(state_mu_);
   state_ = CoreState::kInactive;
@@ -351,6 +355,7 @@ bool HardwareCore::Activate(std::string* error) {
     commands_[i] = {states_[i].position, 0.0, 0.0};
     missed_[i] = 0;
     awaiting_[i] = false;
+    last_reply_s_[i] = std::numeric_limits<double>::quiet_NaN();
   }
   EnableServos();       // 6
   ramp_start_ = -1.0;   // 7 starts on the first Write
@@ -415,18 +420,33 @@ void HardwareCore::HandleCanFrame(const std::string& bus, const CanFrame& f, std
       }
       const double d = motors_[i].direction;
       states_[i] = {MotorToJoint(i, s->position), d * s->velocity, d * s->torque};
+      last_reply_s_[i] = now_s_;
       (*seen)[i] = true;
     } else if (f.data[0] == mya::cmd::kReadMultiTurnAngle) {
       const auto a = mya::DecodeMultiTurnAngleRad(f);
       if (!a) return;
       states_[i] = {MotorToJoint(i, *a), 0.0, 0.0};
+      last_reply_s_[i] = now_s_;
       (*seen)[i] = true;
     }
     return;
   }
 }
 
-bool HardwareCore::Read(double /*now_s*/) {
+bool HardwareCore::Read(double now_s) {
+  now_s_ = now_s;
+  const bool ok = ReadOnce();
+  now_s_ = std::numeric_limits<double>::quiet_NaN();
+  // A NaN last reply means the actuator was last heard by Configure/Activate's
+  // pose read, just before this first Read(): count from now.
+  for (size_t i = 0; i < Size(); ++i) {
+    if (std::isnan(last_reply_s_[i])) last_reply_s_[i] = now_s;
+    states_[i].reply_age = now_s - last_reply_s_[i];
+  }
+  return ok;
+}
+
+bool HardwareCore::ReadOnce() {
   const CoreState st = State();
   if (st == CoreState::kUnconfigured) return true;
   if (st == CoreState::kFault) return false;

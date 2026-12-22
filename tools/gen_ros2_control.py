@@ -111,7 +111,7 @@ def block(mock: bool) -> str:
         out.append(f'    <joint name="{name}">')
         for ci in ("position", "velocity", "effort"):
             out.append(f'      <command_interface name="{ci}"/>')
-        for si in ("position", "velocity", "effort"):
+        for si in ("position", "velocity", "effort", "reply_age"):
             out.append(f'      <state_interface name="{si}"/>')
         ps = [("type", "myactuator"), ("model", model), ("bus", line), ("id", mid), ("kp", 20), ("kd", 1.0)]
         if lim:
@@ -125,7 +125,7 @@ def block(mock: bool) -> str:
     for name, model, line, sid in SERVOS:
         out.append(f'    <joint name="{name}">')
         out.append('      <command_interface name="position"/>')
-        for si in ("position", "velocity", "effort"):
+        for si in ("position", "velocity", "effort", "reply_age"):
             out.append(f'      <state_interface name="{si}"/>')
         ps = [("type", "feetech"), ("model", model), ("bus", line), ("id", sid), ("zero_counts", 2048)]
         out += [f"      {param(k, v)}" for k, v in ps]

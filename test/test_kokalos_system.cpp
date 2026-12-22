@@ -32,7 +32,7 @@ TEST(KokalosSystem, MockLifecycle) {
   ASSERT_EQ(sys.on_init(infos[0]), hardware_interface::CallbackReturn::SUCCESS);
   auto states = sys.export_state_interfaces();
   auto commands = sys.export_command_interfaces();
-  EXPECT_EQ(states.size(), 43u * 3);
+  EXPECT_EQ(states.size(), 43u * 4);  // position, velocity, effort, reply_age
   EXPECT_EQ(commands.size(), 23u * 3 + 20u);
 
   ASSERT_EQ(sys.on_configure(unconfigured), hardware_interface::CallbackReturn::SUCCESS);
@@ -63,6 +63,13 @@ TEST(KokalosSystem, MockLifecycle) {
     if (s.get_name() == "hip_pitch_left/position") hip = s.get_value();
   }
   EXPECT_NEAR(hip, 0.2, 0.02);
+  // Every actuator answers every cycle in the mock, so its last reply is this cycle's.
+  for (auto& s : states) {
+    if (s.get_name() == "hip_pitch_left/reply_age" || s.get_name() == "wrist_roll_left/reply_age") {
+      EXPECT_GE(s.get_value(), 0.0) << s.get_name();
+      EXPECT_LE(s.get_value(), 0.0021) << s.get_name();
+    }
+  }
 
   ASSERT_EQ(sys.on_deactivate(unconfigured), hardware_interface::CallbackReturn::SUCCESS);
   EXPECT_EQ(sys.core()->State(), CoreState::kInactive);
