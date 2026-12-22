@@ -28,12 +28,12 @@
   <link name="ankle_a_left_link"/>
   <joint name="ankle_a_left" type="revolute">
     <parent link="base_link"/><child link="ankle_a_left_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.9725" upper="1.1345" effort="200" velocity="20"/>
   </joint>
   <link name="ankle_b_left_link"/>
   <joint name="ankle_b_left" type="revolute">
     <parent link="base_link"/><child link="ankle_b_left_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.978" upper="1.1156" effort="200" velocity="20"/>
   </joint>
   <link name="hip_pitch_right_link"/>
   <joint name="hip_pitch_right" type="revolute">
@@ -58,12 +58,12 @@
   <link name="ankle_a_right_link"/>
   <joint name="ankle_a_right" type="revolute">
     <parent link="base_link"/><child link="ankle_a_right_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.9725" upper="1.1345" effort="200" velocity="20"/>
   </joint>
   <link name="ankle_b_right_link"/>
   <joint name="ankle_b_right" type="revolute">
     <parent link="base_link"/><child link="ankle_b_right_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.978" upper="1.1156" effort="200" velocity="20"/>
   </joint>
   <link name="waist_yaw_link"/>
   <joint name="waist_yaw" type="revolute">
@@ -73,12 +73,12 @@
   <link name="waist_a_link"/>
   <joint name="waist_a" type="revolute">
     <parent link="base_link"/><child link="waist_a_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.9358" upper="0.9418" effort="200" velocity="20"/>
   </joint>
   <link name="waist_b_link"/>
   <joint name="waist_b" type="revolute">
     <parent link="base_link"/><child link="waist_b_link"/><axis xyz="0 0 1"/>
-    <limit lower="-3.14159" upper="3.14159" effort="200" velocity="20"/>
+    <limit lower="-0.9358" upper="0.9418" effort="200" velocity="20"/>
   </joint>
   <link name="shoulder_pitch_left_link"/>
   <joint name="shoulder_pitch_left" type="revolute">
@@ -313,6 +313,8 @@
       <param name="id">5</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.9725</param>
+      <param name="position_max">1.1345</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="ankle_b_left">
@@ -328,6 +330,8 @@
       <param name="id">6</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.978</param>
+      <param name="position_max">1.1156</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="hip_pitch_right">
@@ -411,6 +415,8 @@
       <param name="id">5</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.9725</param>
+      <param name="position_max">1.1345</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="ankle_b_right">
@@ -426,6 +432,8 @@
       <param name="id">6</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.978</param>
+      <param name="position_max">1.1156</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="waist_yaw">
@@ -458,6 +466,8 @@
       <param name="id">2</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.9358</param>
+      <param name="position_max">0.9418</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="waist_b">
@@ -473,6 +483,8 @@
       <param name="id">3</param>
       <param name="kp">20</param>
       <param name="kd">1.0</param>
+      <param name="position_min">-0.9358</param>
+      <param name="position_max">0.9418</param>
       <param name="mock_initial_position">0.0</param>
     </joint>
     <joint name="shoulder_pitch_left">

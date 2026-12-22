@@ -22,8 +22,13 @@ WHAT IS FACT AND WHAT IS PROPOSAL
       are this file's choice;
     - servo line ids, zero_counts = 2048 and every direction = +1;
     - kp = 20, kd = 1: low start-up gains for a first bench test, not tuned values;
-    - ankle_a/b and waist_a/b are motors of parallel mechanisms: their motor-space
-      limits are not known yet, so they have none here (theseus maps joint space).
+    - ankle_a/b and waist_a/b are motors of parallel mechanisms (theseus maps joint
+      space). Their limits are the per-motor extremes of the linkage over the joint
+      limit box, from theseus (rj2910/theseus robots/humanoid_streamlined_crank_limits.json,
+      received 2026-12-22). Zero = neutral pose, sign = rsu.py's alpha. Whether that
+      sign is the encoder's positive direction, and where the encoder zero is set at
+      assembly, is a bench check. A second guard only: theseus's joint-limit fault
+      covers the coupled pair.
 """
 from __future__ import annotations
 
@@ -39,17 +44,17 @@ MOTORS = [
     ("hip_roll_left", "rh-25", "can0", 2, (-0.349066, 0.785398), 0.0),
     ("hip_yaw_left", "x8-120", "can0", 3, (-0.785398, 0.785398), 0.0),
     ("knee_left", "x10-200", "can0", 4, (0.0, 2.61799), 0.3),
-    ("ankle_a_left", "x8-120", "can0", 5, None, 0.0),
-    ("ankle_b_left", "x8-120", "can0", 6, None, 0.0),
+    ("ankle_a_left", "x8-120", "can0", 5, (-0.9725, 1.1345), 0.0),
+    ("ankle_b_left", "x8-120", "can0", 6, (-0.9780, 1.1156), 0.0),
     ("hip_pitch_right", "x10-200", "can1", 1, (-1.91986, 0.698132), 0.0),
     ("hip_roll_right", "rh-25", "can1", 2, (-0.785398, 0.349066), 0.0),
     ("hip_yaw_right", "x8-120", "can1", 3, (-0.785398, 0.785398), 0.0),
     ("knee_right", "x10-200", "can1", 4, (0.0, 2.61799), 0.3),
-    ("ankle_a_right", "x8-120", "can1", 5, None, 0.0),
-    ("ankle_b_right", "x8-120", "can1", 6, None, 0.0),
+    ("ankle_a_right", "x8-120", "can1", 5, (-0.9725, 1.1345), 0.0),
+    ("ankle_b_right", "x8-120", "can1", 6, (-0.9780, 1.1156), 0.0),
     ("waist_yaw", "x6-60", "can2", 1, (-2.61799, 2.61799), 0.0),
-    ("waist_a", "x8-120", "can2", 2, None, 0.0),
-    ("waist_b", "x8-120", "can2", 3, None, 0.0),
+    ("waist_a", "x8-120", "can2", 2, (-0.9358, 0.9418), 0.0),
+    ("waist_b", "x8-120", "can2", 3, (-0.9358, 0.9418), 0.0),
     ("shoulder_pitch_left", "x6-60", "can3", 1, (-3.14159, 1.0472), 0.0),
     ("shoulder_roll_left", "x6-60", "can3", 2, (0.0, 1.5708), 0.2),
     ("shoulder_yaw_left", "x4-36-l", "can3", 3, (-1.5708, 1.5708), 0.0),

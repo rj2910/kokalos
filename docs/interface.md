@@ -36,6 +36,10 @@ See [myactuator_mit_limits.md](myactuator_mit_limits.md): feed-forward torque is
 the frame encoding in protocol V3.9 and V4.3, and kp at 500, kd at 5. theseus currently sends the
 crank motors pure torque (kp 0, up to 52.5 N·m), which the frame clips to 24 N·m.
 
-## Not yet in kokalos
+## Linkage motor limits
 
-- Motor-space angle limits for the six linkage motors. They need the RSU's reach from theseus or perdix.
+`position_min/max` for the six linkage motors come from theseus
+(`robots/humanoid_streamlined_crank_limits.json`): ankle_a ±side −0.9725…1.1345 rad, ankle_b
+−0.9780…1.1156 rad, waist_a/b −0.9358…0.9418 rad. kokalos clamps commands to them and refuses to
+enable if a motor starts outside them. They are a second guard only, and their sign and zero must be
+checked on the bench against the encoder before they are trusted.
