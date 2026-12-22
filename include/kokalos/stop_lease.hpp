@@ -52,7 +52,7 @@ class StopLease {
 
   // Empty if motors may follow commands; otherwise why they must damp.
   // max_age_s: how old the stop process's alive time may be.
-  std::string Verdict(double now_s, double max_age_s) const;
+  static std::string VerdictFor(const Stop& s, double now_s, double max_age_s);
 
   static const char* ReasonText(uint32_t reason);
 

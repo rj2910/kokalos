@@ -570,6 +570,15 @@ struct LeaseFile {
   }
 };
 
+// A writer preempted mid-record: seq odd, so no read can be consistent.
+void Torn(LeaseFile& lease) {
+  std::FILE* f = std::fopen(lease.path.c_str(), "r+b");
+  std::fseek(f, StopLease::kStopOffset, SEEK_SET);
+  const uint64_t odd = lease.seq + 1;
+  std::fwrite(&odd, 8, 1, f);
+  std::fclose(f);
+}
+
 CoreOptions WithLease(const std::string& path) {
   CoreOptions o = Rig::Options();
   o.stop_lease_path = path;
@@ -634,4 +643,55 @@ TEST(HardwareCoreLease, ConfigureRefusesABadLease) {
   EXPECT_FALSE(bad.core->Configure(&err));
   EXPECT_NE(err.find("not a theseus stop lease"), std::string::npos) << err;
   EXPECT_FALSE(bad.can0.View(1).enabled);
+}
+
+TEST(HardwareCoreLease, OneTornReadDoesNotDamp) {
+  LeaseFile lease("kokalos_lease_torn");
+  lease.Write(MonotonicSeconds(), true, 0);
+  Rig r(WithLease(lease.path));
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  r.Cycle(0.0);
+  ASSERT_FALSE(r.core->Damped()) << r.core->DampReason();
+  Torn(lease);  // this cycle's read fails: the last good record (fresh, allow 1) decides
+  r.Cycle(0.002);
+  EXPECT_FALSE(r.core->Damped()) << r.core->DampReason();
+  lease.Write(MonotonicSeconds(), true, 0);
+  r.Cycle(0.004);
+  EXPECT_FALSE(r.core->Damped()) << r.core->DampReason();
+}
+
+TEST(HardwareCoreLease, FailedReadsForLongerThanTheTimeoutDamp) {
+  LeaseFile lease("kokalos_lease_stuck");
+  lease.Write(MonotonicSeconds(), true, 0);
+  Rig r(WithLease(lease.path));
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err) && r.core->Activate(&err)) << err;
+  r.Cycle(0.0);
+  ASSERT_FALSE(r.core->Damped());
+  Torn(lease);  // the writer never finishes
+  const double start = MonotonicSeconds();
+  double t = 0.002;
+  while (!r.core->Damped() && MonotonicSeconds() - start < 0.5) {
+    r.Cycle(t);
+    t += 0.002;
+    std::this_thread::sleep_for(2ms);
+  }
+  const double waited = MonotonicSeconds() - start;
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_NE(r.core->DampReason().find("stop process lost"), std::string::npos) << r.core->DampReason();
+  EXPECT_GE(waited, 0.045) << "not before the last good record is 50 ms old";
+}
+
+TEST(HardwareCoreLease, NoGoodRecordSinceActivationDamps) {
+  LeaseFile lease("kokalos_lease_never");
+  lease.Write(MonotonicSeconds(), true, 0);  // a valid file for Configure
+  Rig r(WithLease(lease.path));
+  std::string err;
+  ASSERT_TRUE(r.core->Configure(&err)) << err;
+  Torn(lease);
+  ASSERT_TRUE(r.core->Activate(&err)) << err;
+  r.Cycle(0.0);
+  EXPECT_TRUE(r.core->Damped());
+  EXPECT_EQ(r.core->DampReason(), "stop lease: no consistent read since activation");
 }

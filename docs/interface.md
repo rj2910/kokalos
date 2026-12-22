@@ -27,8 +27,10 @@ torque stays on, and a fault still cuts torque.
   Never by itself. On release, commands reset to the current pose and gains ramp up from zero again.
 - **Stop lease** (hardware param `stop_lease_path`): theseus's 64-byte shared-memory file, written by its
   separate stop process (rj2910/theseus `src/theseus/stop.py`, version 1). Every `write()` reads it and
-  damps if `allow` is 0, if the stop process's alive time is older than `stop_lease_timeout_ms`
-  (default 50), or if no consistent read is possible. Configure fails if the file is missing or isn't a
+  damps if `allow` is 0, or if the stop process's alive time is older than `stop_lease_timeout_ms`
+  (default 50). A failed or torn read (theseus's writer preempted mid-record) keeps the last good
+  record, so read failures can only cause a damp through that 50 ms age check. With no good record
+  since activation, it damps. Configure fails if the file is missing or isn't a
   version-1 lease. Without the parameter, kokalos ignores the lease.
 - The plugin logs `kokalos: damping every motor: <reason>` once when damping starts.
 
