@@ -92,6 +92,7 @@ if(KOKALOS_BUILD_TESTS)
     test/test_feetech_sts.cpp
     test/test_bus_load.cpp
     test/test_watchdog.cpp
+    test/test_servo_current.cpp
     test/test_hardware_core.cpp)
   target_link_libraries(kokalos_unit_tests PRIVATE kokalos_core GTest::gtest_main)
   gtest_discover_tests(kokalos_unit_tests DISCOVERY_TIMEOUT 30)

@@ -2,6 +2,7 @@
 #include "kokalos/hardware_core.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <set>
 #include <sstream>
@@ -68,6 +69,9 @@ HardwareCore::HardwareCore(CoreOptions opts, std::vector<MotorConfig> motors, st
   held_position_.assign(n, 0.0);
   missed_.assign(n, 0);
   last_reply_s_.assign(n, std::numeric_limits<double>::quiet_NaN());
+  torque_limit_.assign(servos_.size(), -1);
+  torque_limit_pending_.assign(servos_.size(), false);
+  current_s_.assign(servos_.size(), std::numeric_limits<double>::quiet_NaN());
   awaiting_.assign(n, false);
   for (auto& m : motors_) {
     if (m.protocol == mya::Protocol::kV44) {  // V4.4 4.1: t_ff spans +-Motor Max Torque
@@ -257,19 +261,18 @@ bool HardwareCore::ServoRead(const std::string& bus, const std::vector<size_t>& 
   std::unique_lock<std::timed_mutex> l(serial_mu_);
   SerialPort* p = serial_[bus];
   std::vector<ft::StatusPacket> replies;
+  const uint8_t len = ft::kFeedbackLength;
   if (opts_.servo_sync_read) {
     std::vector<uint8_t> ids;
     for (size_t s : idx) ids.push_back(servos_[s].id);
-    replies = Transact(p, ft::SyncRead(ft::kFeedbackStart, ft::kFeedbackLength, ids), ids.size(),
-                       opts_.request_timeout);
+    replies = Transact(p, ft::SyncRead(ft::kFeedbackStart, len, ids), ids.size(), opts_.request_timeout);
   }
   if (replies.size() < idx.size()) {  // no SYNC READ support, or someone missing: ask one by one
     for (size_t s : idx) {
       const bool have = std::any_of(replies.begin(), replies.end(),
                                     [&](const ft::StatusPacket& r) { return r.id == servos_[s].id; });
       if (have) continue;
-      auto one = Transact(p, ft::Read(servos_[s].id, ft::kFeedbackStart, ft::kFeedbackLength), 1,
-                          opts_.request_timeout);
+      auto one = Transact(p, ft::Read(servos_[s].id, ft::kFeedbackStart, len), 1, opts_.request_timeout);
       replies.insert(replies.end(), one.begin(), one.end());
     }
   }
@@ -372,6 +375,10 @@ bool HardwareCore::Activate(std::string* error) {
     damp_applied_ = false;
     lease_last_good_.reset();  // a record must be read again after this activation
   }
+  {  // a servo may have lost power and reloaded register 48 since: send every limit set again
+    std::lock_guard<std::mutex> l(limit_mu_);
+    for (size_t s = 0; s < servos_.size(); ++s) torque_limit_pending_[s] = torque_limit_[s] >= 0;
+  }
   {
     std::lock_guard<std::mutex> l(state_mu_);
     state_ = CoreState::kActive;
@@ -456,6 +463,9 @@ bool HardwareCore::Read(double now_s) {
     if (std::isnan(last_reply_s_[i])) last_reply_s_[i] = now_s;
     states_[i].reply_age = now_s - last_reply_s_[i];
   }
+  for (size_t s = 0; s < servos_.size(); ++s) {
+    if (!std::isnan(current_s_[s])) states_[motors_.size() + s].current_age = now_s - current_s_[s];
+  }
   return ok;
 }
 
@@ -512,14 +522,75 @@ bool HardwareCore::ReadOnce() {
   }
   for (const auto& [bus, idx] : servos_by_bus_) {
     if (!ServoRead(bus, idx, st == CoreState::kActive)) return false;
+    ServoCurrentRead(bus, idx, now_s_);
   }
   return State() != CoreState::kFault;
+}
+
+void HardwareCore::ServoCurrentRead(const std::string& bus, const std::vector<size_t>& idx, double now_s) {
+  current_read_done_[bus] = false;
+  const auto k_it = opts_.servo_current_per_cycle.find(bus);
+  const size_t k = k_it == opts_.servo_current_per_cycle.end() ? 0 : size_t(std::max(0, k_it->second));
+  if (k == 0 || idx.empty()) return;
+  {  // torque limits waiting to go out take this cycle's spare bus time instead
+    std::lock_guard<std::mutex> ll(limit_mu_);
+    for (size_t s : idx)
+      if (torque_limit_pending_[s]) return;
+  }
+  std::vector<size_t> pick;
+  size_t& next = current_next_[bus];
+  for (size_t n = 0; n < std::min(k, idx.size()); ++n) pick.push_back(idx[(next + n) % idx.size()]);
+  next = (next + pick.size()) % idx.size();
+  current_read_done_[bus] = true;
+
+  std::unique_lock<std::timed_mutex> l(serial_mu_);
+  SerialPort* p = serial_[bus];
+  std::vector<uint8_t> ids;
+  for (size_t s : pick) ids.push_back(servos_[s].id);
+  std::vector<ft::StatusPacket> replies;
+  if (opts_.servo_sync_read) {
+    replies = Transact(p, ft::SyncRead(ft::reg::kPresentCurrent, ft::kCurrentLength, ids), ids.size(),
+                       opts_.request_timeout);
+  }
+  if (replies.size() < pick.size()) {  // no SYNC READ support, or someone missing: ask one by one
+    for (uint8_t id : ids) {
+      if (std::any_of(replies.begin(), replies.end(), [&](const ft::StatusPacket& r) { return r.id == id; }))
+        continue;
+      auto one = Transact(p, ft::Read(id, ft::reg::kPresentCurrent, ft::kCurrentLength), 1, opts_.request_timeout);
+      replies.insert(replies.end(), one.begin(), one.end());
+    }
+  }
+  for (size_t s : pick) {  // a missing reply just leaves the old value to age: the position read faults
+    auto it = std::find_if(replies.begin(), replies.end(),
+                           [&](const ft::StatusPacket& r) { return r.id == servos_[s].id; });
+    if (it == replies.end()) continue;
+    const auto a = ft::DecodeCurrent(it->params);
+    if (!a) continue;
+    states_[motors_.size() + s].current = servos_[s].direction * *a;
+    current_s_[s] = now_s;
+  }
 }
 
 std::string HardwareCore::LeaseVerdict() {
   if (const auto s = lease_->ReadStop()) lease_last_good_ = s;
   if (!lease_last_good_) return "stop lease: no consistent read since activation";
   return StopLease::VerdictFor(*lease_last_good_, MonotonicSeconds(), opts_.stop_lease_timeout_s);
+}
+
+int HardwareCore::SetServoTorqueLimit(size_t i, int tenths) {
+  if (i < motors_.size() || i >= Size()) return -1;
+  const size_t s = i - motors_.size();
+  const int v = std::clamp(tenths, 0, ft::kTorqueLimitMax);
+  std::lock_guard<std::mutex> l(limit_mu_);
+  if (torque_limit_[s] != v) torque_limit_pending_[s] = true;  // the same value again costs no bus time
+  torque_limit_[s] = v;
+  return v;
+}
+
+int HardwareCore::ServoTorqueLimit(size_t i) const {
+  if (i < motors_.size() || i >= Size()) return -1;
+  std::lock_guard<std::mutex> l(limit_mu_);
+  return torque_limit_[i - motors_.size()];
 }
 
 void HardwareCore::DampAll(const std::string& why) {
@@ -603,6 +674,21 @@ bool HardwareCore::Write(double now_s) {
     }
   }
   std::unique_lock<std::timed_mutex> l(serial_mu_);
+  {  // torque limits requested since the last Write: one SYNC WRITE to register 48 per line
+    std::lock_guard<std::mutex> ll(limit_mu_);
+    for (const auto& [bus, idx] : servos_by_bus_) {
+      std::vector<std::pair<uint8_t, ft::Bytes>> limits;
+      if (std::exchange(current_read_done_[bus], false)) continue;  // spare time went to current: next cycle
+      for (size_t s : idx) {
+        if (!torque_limit_pending_[s]) continue;
+        limits.push_back({servos_[s].id, ft::Le16(static_cast<uint16_t>(torque_limit_[s]))});
+        torque_limit_pending_[s] = false;
+      }
+      if (limits.empty()) continue;
+      const auto pkt = ft::SyncWrite(ft::reg::kTorqueLimit, 2, limits);
+      serial_[bus]->Write(pkt.data(), pkt.size());
+    }
+  }
   for (const auto& [bus, idx] : servos_by_bus_) {
     std::vector<std::pair<uint8_t, ft::Bytes>> goals;
     for (size_t s : idx) {

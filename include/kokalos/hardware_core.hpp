@@ -88,6 +88,12 @@ struct CoreOptions {
   // has not renewed it for stop_lease_timeout_s.
   std::string stop_lease_path;
   double stop_lease_timeout_s = 0.05;
+  // Feetech present current, per serial line: how many servos to read it from
+  // each cycle, in turn (one extra SYNC READ of register 69, 2 bytes each).
+  // 0 = off (the default). On the 8-servo 12 V line, 2 gives each servo's current
+  // at 125 Hz and keeps the line under 2 ms a cycle (docs/interface.md). A cycle
+  // that sends torque limits skips it; a missed current reply is not a fault.
+  std::map<std::string, int> servo_current_per_cycle;
 };
 
 struct JointState {
@@ -98,6 +104,12 @@ struct JointState {
   // kokalos repeats a silent actuator's last state, so this is the only way a
   // controller can see it go quiet before kokalos's own missed-reply fault.
   double reply_age = 0.0;
+  // Servos only: present current in A (signed, Feetech register 69), from the
+  // latest current read (servo_current_per_cycle). NaN = never read.
+  // current_age: seconds since that read, as reply_age. A servo's `effort` is
+  // its present load (register 60, read every cycle), a fraction of max torque.
+  double current = std::numeric_limits<double>::quiet_NaN();
+  double current_age = std::numeric_limits<double>::infinity();
 };
 
 struct JointCommand {
@@ -140,6 +152,16 @@ class HardwareCore {
   // still says stop. Call it from the thread that runs Read()/Write().
   bool Release(std::string* error);
   bool Damped() const { return damped_.load(); }
+
+  // Feetech torque limit (register 48) for joint i, in 0.1 % of max torque,
+  // clamped to 0..1000. Sent by the next Write() (one SYNC WRITE per line, only
+  // servos whose value changed), so only while active; if that cycle's Read()
+  // used the spare time for current, by the Write() after. Returns the clamped
+  // value, or -1 if i is not a servo. Safe from any thread. Not re-sent on its
+  // own: a servo that loses power reloads 48 from EEPROM 16 (default 1000).
+  int SetServoTorqueLimit(size_t i, int tenths_of_percent);
+  // The last limit requested for joint i, or -1 if none (the servo's own value).
+  int ServoTorqueLimit(size_t i) const;
   std::string DampReason() const;
 
   CoreState State() const;
@@ -199,6 +221,14 @@ class HardwareCore {
   std::string damp_reason_;  // guarded by state_mu_
   bool damp_applied_ = false;  // Write() has captured the servo hold pose; Write thread only
   std::unique_ptr<StopLease> lease_;
+
+  mutable std::mutex limit_mu_;
+  std::vector<int> torque_limit_;          // per servo, -1 = never set
+  std::vector<bool> torque_limit_pending_;  // per servo, to send on the next Write
+  std::map<std::string, size_t> current_next_;     // per line: whose current is read next
+  std::map<std::string, bool> current_read_done_;  // per line: this cycle's Read() read current
+  std::vector<double> current_s_;                   // per servo: when its current was read
+  void ServoCurrentRead(const std::string& bus, const std::vector<size_t>& idx, double now_s);
   // The last consistent stop record read since Activate(). A failed or torn read
   // keeps it, so only its age (stop_lease_timeout_s) can turn read failures into
   // a damp; theseus's writer may be preempted mid-record.

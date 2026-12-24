@@ -19,7 +19,7 @@ Robot design: [Daedalus](https://github.com/rj2910/Daedalus) · Layer 1, motor b
 | | |
 |---|---|
 | **MyActuator CAN** | MIT frames (`0x400 + id`, p/v/kp/kd/t_ff in one frame, the PD loop runs in the motor), plus shutdown `0x80`, multi-turn angle `0x92`, status `0x9A` and the motors' own comms-loss cut-off `0xB3`. 23 motors: 4 X10-200, 2 RH-25, 8 X8-120, 5 X6-60, 4 X4-36-L. 1 Mbit/s, Linux SocketCAN (`gs_usb` adapters show up as `can0..can5`). |
-| **Feetech serial bus** | STS protocol: PING / READ / WRITE / SYNC WRITE / SYNC READ, checksum, sign-magnitude fields. Two lines that must stay separate: 8 STS3250 at 12 V (wrists, neck) and 12 STS3032 at 6 V (fingers). |
+| **Feetech serial bus** | STS protocol: PING / READ / WRITE / SYNC WRITE / SYNC READ, checksum, sign-magnitude fields. Two lines that must stay separate: 8 STS3250 at 12 V (wrists, neck) and 12 STS3032 at 6 V (fingers). Present current (register 69, read from a few servos a cycle, in turn) and a run-time torque limit (register 48), off unless asked for. |
 | **ros2_control plugin** | `kokalos_hardware/KokalosSystem`, a `SystemInterface`. Torque off at start, sync to the measured pose, then enable with a gain ramp. Per-cycle `kp`/`kd` command interfaces, a latched damp-all, and an optional external stop lease ([docs/interface.md](docs/interface.md)). |
 | **Watchdog** | Two layers. A host thread cuts torque on every line if `write()` stops for 50 ms. The motors' `0xB3` timeout (100 ms) cuts them if the host dies or a cable is pulled. A silent motor or servo, or an X4-36-L over speed, also cuts torque. Faults latch until deactivate. |
 | **Mock bus** | Simulated motors and servos behind the same interfaces, so the plugin launches with no hardware: `use_mock=true`. |
@@ -116,7 +116,11 @@ These are written in the code where they matter. None of them is filled in by gu
   At 500 Hz it uses 67–81 %. The mock launch runs `controller_manager` at 500 Hz. 1 kHz would need about
   3 motors per line, or 8 lines. The plugin warns at configure time when a line is over 75 %.
 - **The servo lines don't fit 1 kHz either.** A goal write plus a feedback read for the 8 wrist and neck
-  servos is about 1.6 ms at 1 Mbit/s, before return delays.
+  servos is about 1.6 ms at 1 Mbit/s, before return delays. Reading present current from 2 of them a
+  cycle makes it 1.86 ms (docs/interface.md).
+- **The 6 V finger line doesn't fit 500 Hz.** Its 12 STS3032 need 2.32 ms per cycle at 1 Mbit/s for a goal
+  write and a feedback read. Options: split it into two lines, read it every other cycle, or run it at a
+  lower rate than the motors.
 - **Gains:** the MuJoCo kp values (up to 2000 N·m/rad) are outside the published MIT kp range (500).
   The sim2real contract (minos) needs to settle this.
 - **Two servo lines, one servo board:** the parts list has one FE-URT-2, but the 12 V and 6 V servos must not
