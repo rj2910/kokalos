@@ -135,4 +135,9 @@ std::optional<Feedback> DecodeFeedback(const Bytes& p) {
   return f;
 }
 
+std::optional<double> DecodeCurrent(const Bytes& p) {
+  if (p.size() < kCurrentLength) return std::nullopt;
+  return DecodeSignMagnitude(FromLe16(&p[0]), 15) * kCurrentUnitA;  // 69-70
+}
+
 }  // namespace kokalos::feetech

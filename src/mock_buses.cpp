@@ -133,12 +133,41 @@ void MockFeetechBus::AddServo(uint8_t id, const MockServoParams& p) {
   s.mem[ft::reg::kPresentVoltage] = 120;
   s.mem[ft::reg::kPresentTemperature] = 30;
   s.mem[ft::reg::kId] = id;
+  const auto limit = ft::Le16(ft::kTorqueLimitMax);  // [M]: loaded from EEPROM 16, default 1000
+  s.mem[ft::reg::kTorqueLimit] = limit[0];
+  s.mem[ft::reg::kTorqueLimit + 1] = limit[1];
   servos_[id] = s;
 }
 
 void MockFeetechBus::SetSilent(uint8_t id, bool silent) {
   std::lock_guard<std::mutex> l(mu_);
   servos_.at(id).silent = silent;
+}
+
+void MockFeetechBus::SetBlocked(uint8_t id, bool blocked) {
+  std::lock_guard<std::mutex> l(mu_);
+  servos_.at(id).blocked = blocked;
+}
+
+void MockFeetechBus::SetExternalLoad(uint8_t id, int tenths) {
+  std::lock_guard<std::mutex> l(mu_);
+  servos_.at(id).external_load = tenths;
+}
+
+int MockFeetechBus::TorqueLimit(uint8_t id) const {
+  std::lock_guard<std::mutex> l(mu_);
+  return ft::FromLe16(&servos_.at(id).mem[ft::reg::kTorqueLimit]);
+}
+
+double MockFeetechBus::CurrentA(uint8_t id) const {
+  std::lock_guard<std::mutex> l(mu_);
+  return ft::DecodeSignMagnitude(ft::FromLe16(&servos_.at(id).mem[ft::reg::kPresentCurrent]), 15) *
+         ft::kCurrentUnitA;
+}
+
+int MockFeetechBus::LoadRaw(uint8_t id) const {
+  std::lock_guard<std::mutex> l(mu_);
+  return ft::DecodeSignMagnitude(ft::FromLe16(&servos_.at(id).mem[ft::reg::kPresentLoad]), 10);
 }
 
 int MockFeetechBus::PositionCounts(uint8_t id) const {
@@ -165,23 +194,39 @@ void MockFeetechBus::Status(uint8_t id, const ft::Bytes& params) {
 }
 
 void MockFeetechBus::Step(Servo& s) {
-  if (s.mem[ft::reg::kTorqueEnable] != ft::torque::kOn) return;
+  auto put = [&](uint8_t addr, int value, int sign_bit) {
+    const auto b = ft::Le16(ft::EncodeSignMagnitude(value, sign_bit));
+    s.mem[addr] = b[0];
+    s.mem[addr + 1] = b[1];
+  };
+  if (s.mem[ft::reg::kTorqueEnable] != ft::torque::kOn) {  // limp: no drive, no load
+    put(ft::reg::kPresentLoad, 0, 10);
+    put(ft::reg::kPresentCurrent, 0, 15);
+    return;
+  }
   const int goal = ft::DecodeSignMagnitude(ft::FromLe16(&s.mem[ft::reg::kGoalPosition]), 15);
   int pos = ft::DecodeSignMagnitude(ft::FromLe16(&s.mem[ft::reg::kPresentPosition]), 15);
-  const int step = std::clamp(goal - pos, -s.p.max_step_counts, s.p.max_step_counts);
+  const int step = s.blocked ? 0 : std::clamp(goal - pos, -s.p.max_step_counts, s.p.max_step_counts);
   pos += step;
-  const auto b = ft::Le16(ft::EncodeSignMagnitude(pos, 15));
-  s.mem[ft::reg::kPresentPosition] = b[0];
-  s.mem[ft::reg::kPresentPosition + 1] = b[1];
-  const auto sp = ft::Le16(ft::EncodeSignMagnitude(step, 15));
-  s.mem[ft::reg::kPresentSpeed] = sp[0];
-  s.mem[ft::reg::kPresentSpeed + 1] = sp[1];
+  put(ft::reg::kPresentPosition, pos, 15);
+  put(ft::reg::kPresentSpeed, step, 15);
+  // Load: the drive pushes against the remaining error and any outside load,
+  // no harder than the torque limit allows.
+  const int limit = std::clamp<int>(ft::FromLe16(&s.mem[ft::reg::kTorqueLimit]), 0, ft::kTorqueLimitMax);
+  const int load = std::clamp(s.p.load_per_count * (goal - pos) + s.external_load, -limit, limit);
+  put(ft::reg::kPresentLoad, load, 10);
+  const double amps = s.p.idle_current_a + std::abs(load) / 1000.0 * s.p.stall_current_a;
+  const int counts = static_cast<int>(std::lround(amps / ft::kCurrentUnitA));
+  put(ft::reg::kPresentCurrent, load < 0 ? -counts : counts, 15);
 }
 
 void MockFeetechBus::WriteMem(uint8_t id, Servo& s, uint8_t addr, const uint8_t* d, size_t n) {
   for (size_t i = 0; i < n && addr + i < 256; ++i) s.mem[addr + i] = d[i];
   if (addr <= ft::reg::kTorqueEnable && ft::reg::kTorqueEnable < addr + n) {
     log_.push_back({id, ft::reg::kTorqueEnable, s.mem[ft::reg::kTorqueEnable]});
+  }
+  if (addr <= ft::reg::kTorqueLimit && ft::reg::kTorqueLimit + 1 < addr + n) {
+    log_.push_back({id, ft::reg::kTorqueLimit, ft::FromLe16(&s.mem[ft::reg::kTorqueLimit])});
   }
   if (addr <= ft::reg::kGoalPosition && ft::reg::kGoalPosition + 1 < addr + n) {
     log_.push_back({id, ft::reg::kGoalPosition, ft::FromLe16(&s.mem[ft::reg::kGoalPosition])});

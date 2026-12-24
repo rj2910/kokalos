@@ -80,6 +80,13 @@ class MockCanBus final : public CanBus {
 struct MockServoParams {
   int initial_position_counts = 2048;
   int max_step_counts = 40;  // how far it moves toward the goal per instruction
+  // Load and current model. These are mock values, NOT data-sheet figures:
+  //   load (0.1 % of max torque) = load_per_count * position error + external load,
+  //                                capped by the servo's torque limit (register 48);
+  //   current (A) = idle_current_a + |load| / 1000 * stall_current_a, signed like the load.
+  int load_per_count = 10;
+  double idle_current_a = 0.05;
+  double stall_current_a = 2.0;
 };
 
 class MockFeetechBus final : public SerialPort {
@@ -88,6 +95,14 @@ class MockFeetechBus final : public SerialPort {
 
   void AddServo(uint8_t id, const MockServoParams& p = {});
   void SetSilent(uint8_t id, bool silent);
+  // A blocked servo does not move toward its goal (a jammed joint, a hand
+  // holding it): the position error, and so load and current, build up.
+  void SetBlocked(uint8_t id, bool blocked);
+  // An outside load on the output, in 0.1 % of max torque (signed).
+  void SetExternalLoad(uint8_t id, int tenths_of_percent);
+  int TorqueLimit(uint8_t id) const;    // register 48
+  double CurrentA(uint8_t id) const;    // register 69, as the servo reports it
+  int LoadRaw(uint8_t id) const;        // register 60, signed
   int PositionCounts(uint8_t id) const;
   bool TorqueEnabled(uint8_t id) const;
   // Order in which servos saw torque-enable and goal writes, for start-up tests.
@@ -105,6 +120,8 @@ class MockFeetechBus final : public SerialPort {
     MockServoParams p;
     uint8_t mem[256]{};
     bool silent = false;
+    bool blocked = false;
+    int external_load = 0;
   };
   void Execute(const feetech::InstructionPacket& pkt);
   void WriteMem(uint8_t id, Servo& s, uint8_t addr, const uint8_t* d, size_t n);

@@ -105,6 +105,11 @@ constexpr uint8_t kLoad = 0x20;
 // present temperature, addresses 56..63.
 constexpr uint8_t kFeedbackStart = reg::kPresentPosition;
 constexpr uint8_t kFeedbackLength = 8;
+// Present current, read on its own ([M] 2.4: 69-70, 6.5 mA, bit 15 = direction).
+constexpr uint8_t kCurrentLength = 2;
+// Torque limit, register 48 ([M] 2.3, SRAM: takes effect at once, reloaded from
+// EEPROM 16 "Maximum torque" at power-up): 0..1000 in 0.1 % of max torque.
+constexpr int kTorqueLimitMax = 1000;
 
 uint8_t Checksum(const uint8_t* body, size_t n);  // over ID..last param
 Bytes BuildPacket(uint8_t id, uint8_t instruction, const Bytes& params = {});
@@ -153,5 +158,7 @@ struct Feedback {
 };
 // Decode the 8 bytes read from kFeedbackStart.
 std::optional<Feedback> DecodeFeedback(const Bytes& params);
+// Decode the 2 bytes read from reg::kPresentCurrent: amperes, signed.
+std::optional<double> DecodeCurrent(const Bytes& params);
 
 }  // namespace kokalos::feetech

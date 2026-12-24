@@ -16,6 +16,46 @@
   (`max_missed_replies`, about 20 ms at 500 Hz). theseus damps when it passes 15 ms.
 - A NaN position means "hold the last valid position". NaN velocity or effort is sent as 0.
 
+## Servo current and torque limit (Feetech STS)
+
+For theseus's servo stall rule and 12 V current cap. `HardwareCore` only so far (theseus-bus's C shim);
+the ros2_control plugin does not export them yet.
+
+- **Present load** (register 60): already the servo's `effort`, read every cycle at no extra cost (it is
+  in the 56–63 block). A fraction of max torque, −1…1; it is the drive's duty cycle ([M] 2.4).
+- **Present current** (register 69, 6.5 mA a count, bit 15 = direction): `JointState::current` in A,
+  signed by the joint's direction, and `current_age` in s (NaN / ∞ until first read). Off by default.
+  `CoreOptions::servo_current_per_cycle[line] = k` reads it from k servos a cycle, in turn, with one
+  extra SYNC READ of 2 bytes (or one READ each without SYNC READ). A missed current reply is not a fault;
+  the value just ages (a servo that stops answering faults through its position read).
+- **Torque limit** (register 48, SRAM, 0…1000 in 0.1 % of max torque): `SetServoTorqueLimit(i, v)`, any
+  thread, clamped to 0…1000; returns the clamped value, or −1 if `i` is not a servo.
+  `ServoTorqueLimit(i)` returns the last value set (−1 = never set, the servo's own). Only changed values
+  are sent, one SYNC WRITE per line, by the next active `write()`, damped or not. kokalos sends every set
+  limit again on activate. A servo that loses power reloads 48 from its EEPROM register 16 (default
+  1000) and kokalos does not notice until the next activate. kokalos never writes EEPROM.
+- **One extra at a time.** A cycle with a torque limit to send skips its current read. A limit set while
+  a cycle's read is already reading current goes out one cycle later (2 ms at 500 Hz).
+
+**Bus time per cycle** at 1 Mbit/s (10 bits a byte), counted from the bytes the core sends and receives
+in `test/test_servo_current.cpp`. These are not measured on hardware, and they leave out servo return
+delay (register 7; the default for these models is not published) and USB adapter latency. 500 Hz
+allows 2.0 ms.
+
+| Line | Cycle | Bytes | Time |
+|---|---|---|---|
+| 12 V, 8 STS3250 | today: goal SYNC WRITE + feedback SYNC READ | 160 | 1.60 ms |
+| | + current, k = 2 (each servo 125 Hz) | 186 | **1.86 ms** |
+| | + current, k = 1 (each servo 62.5 Hz) | 177 | 1.77 ms |
+| | + current, k = 3 (187.5 Hz) | 195 | 1.95 ms |
+| | + current, k = 4 (250 Hz) | 204 | 2.04 ms, over |
+| | + torque limit to all 8 (no current read that cycle) | 192 | 1.92 ms |
+| | current in the feedback read (56…70, 15 bytes), any cycle that has it | 216 | 2.16 ms, over |
+| 6 V, 12 STS3032 | today | 232 | **2.32 ms, already over** |
+
+Suggested setting: `servo_current_per_cycle["servo_12v"] = 2`. Current is not needed on the 6 V finger
+line, and that line already doesn't fit 500 Hz (see the README findings).
+
 ## Damping
 
 A latched state in which every motor gets kp 0, kd `damping_kd` (hardware param, default 3), t_ff 0,
